@@ -1,0 +1,3421 @@
+% Compile using pdfLaTeX and BibTeX (latexmk -pdf main.tex).
+% IEEEtran journal mode is the common format across IEEE Transactions,
+% including IEEE Transactions on Signal Processing.
+\documentclass[journal]{IEEEtran}
+\IfFileExists{cite.sty}{\usepackage{cite}}{}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs,tabularx,array}
+\usepackage{float}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage{microtype}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+% Replace each \figureblank with the corresponding \includegraphics.
+\newcommand{\figureblank}[1]{%
+  \begingroup
+  \setlength{\fboxsep}{0pt}\setlength{\fboxrule}{0.4pt}%
+  \textcolor{black!40}{\fbox{\rule{0pt}{#1}\rule{\dimexpr\linewidth-2\fboxrule\relax}{0pt}}}%
+  \endgroup}
+\newcommand{\runinheading}[1]{\par\smallskip\noindent\textit{#1}\enspace}
+\definecolor{resultblue}{HTML}{005A9C}
+\newcommand{\mainresult}[1]{%
+  \textcolor{resultblue}{\ifmmode\boldsymbol{#1}\else\textbf{#1}\fi}}
+% Float parameters retain full-size figure/table typography in two columns.
+\renewcommand{\dbltopfraction}{0.95}
+\renewcommand{\dblfloatpagefraction}{0.70}
+\renewcommand{\textfraction}{0.05}
+\setcounter{dbltopnumber}{3}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\newtheorem{assumption}{Assumption}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+
+% ---------- Title and authors ----------
+\title{From Video to Virtual IMUs\\Using Bayesian State Estimation}
+\hypersetup{
+  pdftitle={From Video to Virtual IMUs Using Bayesian State Estimation},
+  pdfauthor={Zahra Kavian}
+}
+\author{Zahra~Kavian, Jane~Z.Wang%
+  \thanks{Zahra Kavian and Renjie Liao are with the Department of Electrical
+  and Computer Engineering, University of British Columbia.}}
+
+% Keep the graphical abstract full width on the title page.
+\IEEEaftertitletext{%
+  \vspace{-2\baselineskip}%
+  \noindent\includegraphics[width=\textwidth]{figures/algorithm_overview.pdf}\par
+  \vspace{0.6\baselineskip}%
+}
+
+\begin{document}
+\raggedbottom
+\maketitle
+
+\begin{abstract}
+We study whether video can predict the signals measured by
+inertial measurement units (IMUs) during postural sway. We propose
+Bayesian Multi-Site IMU Reconstruction (BMIR), a state-space method
+that estimates three-axis specific force and angular velocity at
+15 body sites from video. The lumbar component of BMIR uses tracks
+of the shin, pelvis, and upper trunk to predict anteroposterior
+specific force and angular velocity about the pitch axis. The camera tracks
+leave residual trunk bend unobserved, and uncertainty in this bend
+contributes to uncertainty in both predicted signals. We evaluate
+BMIR using motion simulations, videos of sway, and synchronized
+IMU recordings from older adults during eyes-open and eyes-closed sway.
+For eyes-closed sway, paired waveform errors showed no clear
+difference between BMIR and calibrated pelvis lean. For lumbar
+anteroposterior sway power, BMIR showed higher agreement with worn
+IMUs in both eye conditions.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:introduction}
+Falls are a leading cause of injury in older adults~\cite{montero2022world}.
+How a person walks, turns, and stands can reveal differences in fall risk,
+and inertial measurement units (IMUs) are commonly used to capture
+these movements~\cite{howcroft2013review}. In a large prospective study of
+older adults, postural sway was associated with later falls~\cite{johansson2017sway}.
+Yet wearable assessment is difficult to offer widely. A full sensor set is
+expensive, a trained person must attach sensors to the trunk and limbs, and
+wearing them can be uncomfortable~\cite{keogh2020usability}. These demands
+can be especially burdensome for frail people, who may benefit most from the
+assessment. Video offers a contact-free way to observe the same movements.
+A virtual IMU estimates from video the signal an IMU would measure
+at a given body site.
+
+Existing virtual IMU methods provide a starting point, but they were
+developed mainly to generate training data for human activity
+recognition~\cite{kwon2020imutube}. In that setting, the goal is to
+distinguish activities such as walking, sitting, running, and climbing
+stairs, for which large body movements are often informative. Later work
+examined where this approach breaks down as movements become
+subtle~\cite{leng2023utility}. Clinical assessment poses a different
+challenge: participants perform the same task, and the differences between
+people may be small. Two older adults may look similar on video even when
+their sway differs in ways relevant to fall risk. Current
+methods first reduce video to a 3D body model, but these models are designed
+and evaluated primarily for overall pose rather than the fine motion needed
+in movement science~\cite{seethapathi2019movement}. It therefore remains
+unclear whether a virtual IMU can support measurements of an individual,
+beyond recognizing the activity they perform.
+
+We investigate postural sway using synchronized video and IMU
+recordings from older adults during eyes-open and eyes-closed sway trials
+(Appendix~\ref{app:dataset}). Differentiating video trajectories twice to
+estimate acceleration amplifies tracking noise. Even a slight lean also
+changes the component of gravity along the accelerometer's forward axis.
+Estimating the sensor reading therefore requires estimates of both tilt
+and translational acceleration.
+
+\subsection{Research questions and contributions}
+\label{sec:questions}
+Our goal is to generate virtual IMU signals from video for gait and
+balance assessment. In our five-task evaluation, walking cadence estimated
+from video agreed closely with cadence from worn IMUs, and agreement
+for sway frequency was poor (Appendix~\ref{app:baseline-agreement}). We
+use quiet sway to examine which aspects of lumbar sway a
+state-space model can recover from video, how its estimates compare
+with simpler methods, and how well it quantifies uncertainty.
+
+We introduce Bayesian Multi-Site IMU Reconstruction (BMIR), a
+state-space method that estimates body motion from video and
+reconstructs three-axis accelerometer and gyroscope signals.
+Disagreement between synchronized views provides an
+estimate of tracking error. The lumbar component of BMIR accounts
+for this error in its prediction intervals and estimates how
+agreement with a worn IMU should vary with frequency.
+
+We also derive a lower bound on mean-square reconstruction error under
+the motion model. Different amounts of trunk bend can produce the same
+tracked displacements and different inertial signals, so some error
+remains even with exact tracks. The evaluation compares BMIR
+with other video-based reconstructions and tests the predicted
+agreement and uncertainty using worn IMU recordings from held-out
+participants and simulations with known motion.
+
+\section{Related Work}
+\label{sec:related}
+
+\subsection{Video-based gait assessment and virtual IMUs}
+
+Early video gait studies estimated step timing and joint angles from 2D
+keypoints~\cite{kidzinski2020movement,stenum2021gait}. Later work fitted 3D
+biomechanical models from multiple views~\cite{uhlrich2023opencap,cotton2024differentiable}
+or a single phone~\cite{peiffer2026portable,liu2026visionmd}. Single-camera
+models also recover the body's surface and motion in global
+coordinates~\cite{shin2024wham,wang2024tram,shen2024gvhmr} and have been
+used to study the Timed Up and Go test in older adults~\cite{banarjee2026fall}.
+Evaluations typically focus on joint motion and step
+measures~\cite{seethapathi2019movement,medrano2026paving}. At fall impact,
+hip acceleration estimated from pose agreed poorly with IMU
+readings~\cite{michaels2025hip}.
+
+Virtual IMU methods simulate signals from 3D
+trajectories~\cite{kwon2020imutube,kwon2021approaching} or learn them from
+paired recordings~\cite{lamsa2022video2imu,hao2024cromosim} or optical
+motion fields~\cite{xu2022visualacc}. Simulators can model noise and
+bias~\cite{young2011imusim} and fit body and sensor
+parameters~\cite{oishi2025wimusim}. Other methods generate 3D motion from
+activity descriptions, including descriptions extracted from
+video~\cite{leng2023imugpt,leng2024imugpt2,ray2026vsmpimu}. These methods
+are often evaluated on activity recognition~\cite{leng2025scaling}, where
+gains diminish when little motion occurs near the sensor~\cite{leng2023utility}.
+Simulated IMUs from motion capture have also been used to detect gait
+events~\cite{uhlenberg2023cosimulation}.
+
+Optical flow supports short point tracks~\cite{wang2011densetrajectories}.
+CoTracker3 tracks points jointly across frames~\cite{karaev2025cotracker3},
+and AllTracker tracks pixels at the video resolution~\cite{harley2025alltracker}.
+TAP-Vid's strictest threshold is one pixel on a $256\times256$ grid, which
+offers limited evidence about subpixel motion~\cite{doersch2022tapvid}.
+Yang et al.~\cite{yang2026trunk} used optical flow to measure trunk displacement as
+a proxy for center-of-pressure sway. We use point tracks as observations
+in a state-space model of sway.
+
+\subsection{State estimation and observability in human motion}
+\label{sec:related-estimation}
+
+Kalman filtering has been used to infer aspects of human motion that
+are difficult to measure directly. During walking, a Kalman filter can
+estimate lower trunk tilt from the acceleration and angular velocity
+recorded by a single IMU~\cite{mazza2012trunk}. With a model linking
+trunk and leg motion, an unscented Kalman filter can estimate the
+position and velocity of the center of mass from a single upper-body
+sensor~\cite{paiman2016balance}. Center-of-mass motion can in turn
+serve as an observation in a model of sway, where Kalman
+filtering has been used to infer the delay in postural
+corrections~\cite{mckee2019sway}.
+
+We use video tracks of sway to estimate the anteroposterior
+specific force and pitch rate that a lumbar IMU would record. This
+reconstruction depends on how much the tracks reveal about motion at
+the sensor. In the lumbar component of BMIR, identical tracks can
+correspond to different lumbar tilt trajectories because residual
+trunk bend is unobserved. This bend affects both inertial signals and
+sets a lower bound on mean-square reconstruction error even with
+noiseless tracks (Section~\ref{sec:observability}).
+
+\section{Methods}
+\label{sec:method}
+\label{sec:estimation}
+
+For each sway trial, we track the forward and backward motion of
+the shin, pelvis, and upper trunk in each camera view. The lumbar
+component of BMIR combines the available tracks across synchronized
+views to estimate how the legs and trunk tilt over time.
+
+From these estimates, we predict two mean-centered signals at 30\,Hz.
+The accelerometer measures anteroposterior (AP) specific force
+$f_{L,x}$ in m/s$^2$, which depends on both the forward acceleration
+of the lower back and the projection of gravity onto the sensor axis.
+The gyroscope measures pitch rate $\omega_{L,y}$ in rad/s, the rate
+at which the lower back tilts forward or backward during sway.
+
+\subsection{BMIR's state-space model of postural sway}
+\label{sec:formulation}
+\label{sec:kinematics}
+\label{sec:sway-model}
+
+We model sway in the sagittal plane with a fixed ankle and small angle
+changes about the mean sway posture. The four motion coordinates
+are shin and thigh tilt from vertical ($\theta_s,\theta_t$), mean trunk
+tilt $m$, and residual trunk bend $e$. At step $k$, the 12-dimensional
+state stacks the angles, rates, and angular accelerations,
+\begin{equation}
+  \begin{aligned}
+    \mathbf r_k&=(\theta_{s,k},\theta_{t,k},m_k,e_k)^\top,\\
+    \mathbf x_k&=(\mathbf r_k^\top,\dot{\mathbf r}_k^\top,
+                     \ddot{\mathbf r}_k^\top)^\top .
+  \end{aligned}
+  \label{eq:sway-state}
+\end{equation}
+We give each angle $i$ an independent Mat\'ern $5/2$ prior with
+stationary variance $\sigma_i^2$ and inverse time scale $\lambda_i>0$.
+Its continuous-time state contains the angle and its first two
+derivatives, so acceleration can be inferred from the tracks without
+taking finite differences. In the order of Eq.~\eqref{eq:sway-state},
+let $\Lambda=\operatorname{diag}(\lambda_i)$, $D=\operatorname{diag}(\sigma_i^2)$,
+and let $I_4$ be the $4\times4$ identity. The drift $F$ and the
+transition over $\Delta t$ are
+\begin{equation}
+  F=\begin{bmatrix}
+       0 & I_4 & 0\\
+       0 & 0 & I_4\\
+       -\Lambda^3 & -3\Lambda^2 & -3\Lambda
+     \end{bmatrix},
+  \qquad A=\exp(F\Delta t).
+  \label{eq:state-transition}
+\end{equation}
+We initialize each clip at $\mathbf x_0\sim\mathcal N(0,P_\infty)$
+with the stationary covariance
+\begin{equation}
+  P_\infty=\begin{bmatrix}
+    D & 0 & -D\Lambda^2/3\\
+    0 & D\Lambda^2/3 & 0\\
+    -D\Lambda^2/3 & 0 & D\Lambda^4
+  \end{bmatrix} .
+  \label{eq:stationary-cov}
+\end{equation}
+The discrete model relates each state to the available measurements,
+\begin{equation}
+  \begin{aligned}
+    \mathbf x_{k+1}&=A\mathbf x_k+\boldsymbol\varepsilon_k,
+    &\mathbf y_k&=H_k\mathbf x_k+\mathbf v_k,\\
+    \boldsymbol\varepsilon_k&\sim\mathcal N(0,Q),
+    &\mathbf v_k&\sim\mathcal N(0,R_k).
+  \end{aligned}
+  \label{eq:sway-model}
+\end{equation}
+For the motion state, $Q=P_\infty-AP_\infty A^\top$ preserves the
+stationary covariance across a prediction step
+(Appendix~\ref{app:state-transition}). The noise increments in
+Eq.~\eqref{eq:sway-model} are mutually independent over time and
+independent of the initial state. Each row of $H_k$ maps the state to
+an available camera or IMU channel, with the corresponding white
+measurement variance in $R_k$.
+
+\subsection{Camera and lumbar IMU observations}
+\label{sec:measurements}
+
+\runinheading{Camera geometry.}
+We use AllTracker~\cite{harley2025alltracker} on every third 30\,Hz
+frame to follow patches on the shin, pelvis, and upper trunk in each
+view. We project track displacements onto the forward axis, convert
+pixels to metres, and center each track. We mask foot movement and
+keep missing observations masked. A height-scaled GVHMR
+body~\cite{shen2024gvhmr} supplies segment lengths and patch heights.
+Appendix~\ref{app:sway-inputs} gives the patch locations and projection
+details. For small tilts, each segment contributes its length times
+its angle to the forward displacement. The three displacements
+predicted by the kinematic model are
+\begin{equation}
+  \begin{aligned}
+    \mathbf p^*&=C\mathbf r,\qquad
+    \mathbf p^*=(p_{\rm shin}^*,p_{\rm pelvis}^*,p_{\rm upper}^*)^\top,\\
+    C&=\begin{bmatrix}
+      h_s & 0 & 0 & 0\\
+      L_s & L_t & 0 & 0\\
+      L_s & L_t & L_{\rm trunk} & 0
+    \end{bmatrix} .
+  \end{aligned}
+  \label{eq:cam-displacements}
+\end{equation}
+Here $h_s$ is the shin patch height above the ankle, $L_s$ and $L_t$ are
+the shin and thigh lengths, and $L_{\rm trunk}$ is the distance between
+the two trunk patches. The model approximates pelvis patch displacement
+by hip displacement (Fig.~\ref{fig:sway-geometry}).
+
+\begin{figure}[!t]
+  \centering
+  \begin{tikzpicture}[
+    font=\footnotesize,
+    link/.style={draw=black!80, line width=0.9pt},
+    leader/.style={draw=black!55, thin},
+    joint/.style={circle, draw=black!80, fill=white, inner sep=1.1pt},
+    track/.style={circle, fill=black, inner sep=1.7pt}
+  ]
+    \coordinate (ankle) at (0,0);
+    \coordinate (knee) at (0.39,1.12);
+    \coordinate (pelvis) at (0.59,2.18);
+    \coordinate (bend) at (1.07,2.91);
+    \coordinate (upper) at (0.89,3.71);
+    \coordinate (shin) at ($(ankle)!0.38!(knee)$);
+    \coordinate (lumbar) at ($(pelvis)!0.56!(bend)$);
+
+    \draw[leader] (-0.22,0) -- (0.57,0);
+    \draw[leader,-{Latex[length=1.5mm]}] (2.15,0) -- (3.10,0)
+      node[right] {AP forward};
+    \draw[link] (ankle) -- (knee) -- (pelvis) -- (bend) -- (upper);
+    \draw[link,dashed] (pelvis) -- (upper);
+    \node[joint] at (ankle) {};
+    \node[anchor=east] at (-0.28,0) {Fixed ankle};
+    \node[joint] at (knee) {};
+    \node[joint] at (bend) {};
+
+    \node[anchor=east] at (0.02,0.77) {$\theta_s$};
+    \node[anchor=east] at (0.31,1.62) {$\theta_t$};
+    \node[anchor=west] at (0.88,2.37) {$\theta_L$};
+    \node[anchor=west, inner sep=2pt] at (1.00,3.35) {$\theta_U$};
+    \draw[leader] ($(pelvis)!0.60!(upper)$) -- (0.25,3.10)
+      node[left] {$m$};
+
+    \draw[leader] (shin) -- (2.50,0.43) node[right] {Shin track};
+    \draw[leader] (pelvis) -- (2.50,2.18) node[right] {Pelvis track};
+    \draw[leader] (lumbar) -- (2.50,2.59) node[right] {Lumbar IMU};
+    \draw[leader] (upper) -- (2.50,3.71) node[right] {Upper trunk track};
+    \node[track] at (shin) {};
+    \node[track] at (pelvis) {};
+    \node[track] at (upper) {};
+    \node[draw=black,fill=white,inner sep=1.5pt] at (lumbar) {};
+  \end{tikzpicture}
+  \caption{Sagittal-plane sway model. The three camera tracks constrain
+  the leg angles and mean trunk tilt $m$ (dashed line). The lower trunk
+  tilt $\theta_L$ sets the orientation of the lumbar sensor. Segment tilt
+  and bend are exaggerated for visibility.}
+  \label{fig:sway-geometry}
+\end{figure}
+
+\runinheading{Tracking error and scale.}
+We keep views separate so BMIR can use whichever tracks are
+visible at a frame. For region $j$ and view $c$, let $s_c$ be the scale
+in metres per pixel. The displacement scale factor $G_j$ is specific
+to the body region and shared across views. The row $C_j$ of $C$
+gives the underlying displacement. We split the
+error into a persistent component $b$ and a white component $u$,
+\begin{equation}
+  \begin{aligned}
+    p_{j,k}^{(c)} &= G_jC_j\mathbf r_k + s_c(b_{j,k}^{(c)}+u_{j,k}^{(c)}),\\
+    b_{j,k+1}^{(c)} &= \rho_j b_{j,k}^{(c)}+\xi_{j,k}^{(c)}.
+  \end{aligned}
+  \label{eq:camera-ar}
+\end{equation}
+For each region, $\tau_j^2$ is the total error variance,
+$\alpha_j$ is its persistent fraction, and $0\leq\rho_j<1$ controls
+how quickly the persistent error decays. We append one zero-mean $b$
+state per region and view, initialized at variance $\alpha_j\tau_j^2$.
+Independent zero-mean Gaussian increments $\xi$ with variance
+$(1-\rho_j^2)\alpha_j\tau_j^2$ preserve this variance. Only the white variance
+$s_c^2(1-\alpha_j)\tau_j^2$ enters $R_k$ for that track. We estimate
+$\tau_j,\alpha_j,\rho_j$ from differences between simultaneous training
+views, in which the shared motion cancels. This procedure estimates
+errors that differ across views (Appendix~\ref{app:tracking-noise}).
+
+\runinheading{Lumbar geometry and sensor physics.}
+Writing $\theta_L$ and $\theta_U$ for the lower and upper trunk tilt,
+$m=w\theta_L+(1-w)\theta_U$ is their length-weighted mean and
+$d=\theta_L-\theta_U$ is the bend. The weight $w$ is the fraction of the
+tracked trunk span below the trunk joint. We model $d$ by a linear
+combination of relative angles at the hip and knee plus the independent
+residual $e$. The corresponding lumbar tilt and displacement are
+\begin{equation}
+  \begin{aligned}
+    d&=\beta_{\rm h}(m-\theta_t)+\beta_{\rm k}(\theta_t-\theta_s)+e,\\
+    \theta_L&=m+(1-w)d,\qquad
+    p_L=p_{\rm pelvis}^*+h_L\theta_L .
+  \end{aligned}
+  \label{eq:lumbar-geometry}
+\end{equation}
+The sensor sits at height $h_L$ above the hip. At first order, its AP
+specific force is forward translation acceleration minus the projection
+of gravity for positive forward tilt. Its gyroscope measures the lower
+trunk's pitch rate,
+\begin{equation}
+  f_{L,x}=\ddot p_L-g\theta_L,\qquad
+  \omega_{L,y}=\dot\theta_L .
+  \label{eq:lumbar-signals}
+\end{equation}
+We use $g=9.80665$\,m/s$^2$. Let $\mathbf b_P=C_{\rm pelvis}$ and
+define the row $\mathbf b_L$ by $\theta_L=\mathbf b_L\mathbf r$
+in Eq.~\eqref{eq:lumbar-geometry}. The two lumbar rows acting on the
+angle, rate, and acceleration blocks of $\mathbf x_k$ are therefore
+\begin{equation}
+  H_L=\begin{bmatrix}
+    -g\mathbf b_L & \mathbf 0 & \mathbf b_P+h_L\mathbf b_L\\
+    \mathbf 0 & \mathbf b_L & \mathbf 0
+  \end{bmatrix} .
+  \label{eq:lumbar-rows}
+\end{equation}
+Their columns for tracking errors are zero when the state is augmented.
+Appendix~\ref{app:observation-matrix} gives the full observation matrix,
+including the additional sensor rows used to test auxiliary gyroscopes.
+
+\subsection{Observability and the effect of unseen bend}
+\label{sec:observability}
+The first three columns of $C$ are triangular with determinant
+$h_s L_t L_{\rm trunk}>0$. With three complete tracks at regular
+intervals and known nonzero gains, the noiseless displacement samples
+determine $\theta_s,\theta_t,m$. Each angle's dynamics make its rate and
+acceleration observable across time. The motion observability matrix
+has rank nine because $e$ and its derivatives never enter the camera
+rows or drive the other angles (Appendix~\ref{app:observability}).
+
+For a fixed model, the video leaves the independent residual bend at
+its zero-mean prior. Let $\mathbf y_{L,k}^{(0)}$ be the noise-free
+lumbar channels computed with $e=0$. The remaining motion term is
+\begin{equation}
+  H_L\mathbf x_k=\mathbf y_{L,k}^{(0)}+(1-w)
+    \begin{bmatrix}h_L\ddot e_k-ge_k\\ \dot e_k\end{bmatrix}.
+  \label{eq:unseen-bend}
+\end{equation}
+Conditional on the video, the residual term is independent of
+$\mathbf y_{L,k}^{(0)}$. It contributes $(1-w)^2\operatorname{Var}
+(h_L\ddot e_k-ge_k)$ to the force variance and
+$(1-w)^2\operatorname{Var}(\dot e_k)$ to the pitch-rate variance even
+with exact tracks. The learned hip and knee terms affect the predicted
+mean. The residual bend contributes uncertainty, with its scale
+learned from the paired training data.
+
+\subsection{Kalman filtering and training with paired measurements}
+\label{sec:filter}
+
+For the Kalman filter and Kalman smoother in BMIR, $A,Q$, and the
+state include tracking error terms when present. Let $\boldsymbol\mu_k^-,P_k^-$ be the mean
+and covariance before the observation update, and
+$\boldsymbol\mu_k,P_k$ their filtered values. At each step the filter
+uses the rows in $H_k$ and $R_k$ for the channels available at that
+step. The innovation $\boldsymbol\nu_k$, its covariance $S_k$, and the
+Kalman gain $K_k$ give the update and next prediction,
+\begin{equation}
+  \begin{aligned}
+    \boldsymbol\nu_k &= \mathbf y_k-H_k\boldsymbol\mu_k^-,\\
+    S_k &= H_k P_k^- H_k^\top + R_k,\\
+    K_k &= P_k^- H_k^\top S_k^{-1},\\
+    \boldsymbol\mu_k &= \boldsymbol\mu_k^-+K_k\boldsymbol\nu_k,\\
+    P_k &= P_k^- - K_k S_k K_k^\top,\\
+    \boldsymbol\mu_{k+1}^- &= A\boldsymbol\mu_k,\qquad
+    P_{k+1}^- = A P_k A^\top+Q .
+  \end{aligned}
+  \label{eq:forward-recursion}
+\end{equation}
+When no channels are available, the filtered mean and covariance
+equal their predicted values.
+
+We hold out all clips and views from one participant at a time. During
+training, the filter uses both camera and lumbar IMU rows on the
+10\,Hz grid. We minimize the Gaussian negative log likelihood of the
+innovations over training clips and steps with observations,
+\begin{equation}
+  \mathcal L=\tfrac12\sum_{\text{training clips}}\sum_k
+    \left[\log\det S_k + \boldsymbol\nu_k^\top S_k^{-1}\boldsymbol\nu_k\right] .
+  \label{eq:kalman-fit}
+\end{equation}
+We use L-BFGS-B to fit $\lambda_i,\sigma_i$, the two bend coefficients
+$\beta_{\rm h},\beta_{\rm k}$, the lumbar noise variances, and any free
+scale factors $G_j$. We keep the tracking noise estimates from
+cross-view differences fixed. We first treat tracking errors as
+independent across frames, then allow them to persist across frames
+as in Eq.~\eqref{eq:camera-ar}. Both models use $G_j=1$ and start
+from fixed parameter values. Starting from the second fit in each
+fold, we then estimate a separate $G_j\in[0.2,5]$ for the shin,
+pelvis and upper trunk.
+
+\runinheading{Development of the lumbar model.}
+We explored two approaches to fitting trunk bend.
+The two-stage model smooths three angles with fixed dynamics,
+then fits the bend coefficients by ridge regression with $e=0$.
+The joint model fits motion and sensor parameters together. We tested
+a rigid trunk (A), bend learned from the lumbar IMU (B), and bend
+learned with three additional gyroscopes (C). The lumbar component
+of BMIR uses the same training channels as variant B and models
+tracking errors separately for each view (Eq.~\eqref{eq:camera-ar}).
+We report the comparison of variants B and C separately because the
+joint model and BMIR differ in preprocessing and initialization
+(Appendix~\ref{app:sway-inputs}).
+
+\subsection{Video-only prediction and prediction intervals}
+\label{sec:smoother}
+
+BMIR uses each participant's video to adjust the
+sway amplitude and time scale. We multiply $\sigma_i$
+by $\exp(q_\sigma)$ and $\lambda_i$ by $\exp(q_\lambda)$ for
+$i\in\{s,t,m\}$ and retain the fitted dynamics of $e$. We fit a
+Gaussian prior with mean $\bar{\mathbf q}$ and diagonal covariance
+$V_q$ to the log-scale factors $\mathbf q=(q_\sigma,q_\lambda)^\top$
+estimated from training participants' videos. With shared parameters
+fixed, we estimate the held-out participant's scale factors by minimizing
+\begin{equation}
+  \mathcal L_{\rm cam}(\mathbf q)+\tfrac12
+  (\mathbf q-\bar{\mathbf q})^\top V_q^{-1}(\mathbf q-\bar{\mathbf q}) ,
+  \label{eq:video-adaptation}
+\end{equation}
+where $\mathcal L_{\rm cam}$ is the innovation loss in
+Eq.~\eqref{eq:kalman-fit} evaluated using that participant's camera
+rows alone. The filter uses the fitted scale factors to propagate
+the state at 30\,Hz and updates it at 10\,Hz with available camera rows.
+We use $\Delta t=1/30$\,s in Eq.~\eqref{eq:state-transition} and
+$\rho_j^{1/3}$ for the tracking persistence at each prediction step.
+The forward recursion uses observations through the current frame given
+the fitted parameters. Track centering and estimation of the scale
+factors use the full recording, so we evaluate both the filter and
+the smoother offline.
+
+The Kalman smoother in BMIR uses the Rauch-Tung-Striebel recursion to
+incorporate later camera frames. Starting with the final filtered pair
+$(\boldsymbol\mu_N,P_N)$ at step $N$, it updates the smoothed pair
+$(\boldsymbol\mu_k^{\mathrm s},P_k^{\mathrm s})$ backward by
+\begin{equation}
+  \begin{aligned}
+    J_k&=P_k A^\top(P_{k+1}^-)^{-1},\\
+    \boldsymbol\mu_k^{\mathrm s}&=\boldsymbol\mu_k+
+      J_k(\boldsymbol\mu_{k+1}^{\mathrm s}-\boldsymbol\mu_{k+1}^-),\\
+    P_k^{\mathrm s}&=P_k+J_k(P_{k+1}^{\mathrm s}-P_{k+1}^-)J_k^\top .
+  \end{aligned}
+  \label{eq:sway-smoother}
+\end{equation}
+For either posterior pair $(\boldsymbol\mu,P)$, the predictive mean
+and covariance of the recorded lumbar channels at that frame are
+\begin{equation}
+  \widehat{\mathbf y}_{L,k}=H_L\boldsymbol\mu,\qquad
+  V_{L,k}=H_L P H_L^\top+R_L ,
+  \label{eq:lumbar-prediction}
+\end{equation}
+$R_L$ adds lumbar sensor noise to the uncertainty in the motion estimate.
+
+For a channel time series $\widehat{\mathbf z}$, let $\Sigma$ be its
+prediction error covariance across the evaluation interval, including
+sensor noise. We project both the time series and its covariance onto
+the 0.1-3.5\,Hz band with a discrete cosine transform. If $B$ is this
+linear projection, the pointwise 95\% interval at sample $k$ is
+\begin{equation}
+  (B\widehat{\mathbf z})_k
+  \ \pm\ 1.96\sqrt{(B\Sigma B^\top)_{kk}} .
+  \label{eq:band-interval}
+\end{equation}
+These intervals condition on the estimated parameters. The covariance
+includes correlations across time, which affect the interval after
+band projection (Appendix~\ref{app:posterior}).
+Algorithm~\ref{alg:sway-estimation} summarizes the procedure for one
+participant split.
+
+\begin{algorithm}[!t]
+  \caption{Fitting the lumbar component of BMIR}
+  \label{alg:sway-estimation}
+  \footnotesize
+  \begin{algorithmic}[1]
+    \Require Paired training recordings and held-out video
+    \Ensure Lumbar AP force and pitch rate with prediction intervals
+    \State Extract AP tracks and compute segment geometry for each trial.
+    \State Estimate camera noise from simultaneous training views.
+    \State Fit shared parameters on training tracks and IMU readings
+      with the innovation likelihood in Eq.~\eqref{eq:kalman-fit}.
+    \State Fit a prior for the scale factors from training video. Estimate
+      the held-out participant's scale factors with Eq.~\eqref{eq:video-adaptation}.
+    \State Run Eq.~\eqref{eq:forward-recursion} on the 30\,Hz grid. Update
+      with available camera rows at 10\,Hz.
+    \State Smooth backward with Eq.~\eqref{eq:sway-smoother}.
+    \State Project both estimates to the two lumbar channels with
+      Eq.~\eqref{eq:lumbar-prediction} and compute Eq.~\eqref{eq:band-interval}.
+  \end{algorithmic}
+\end{algorithm}
+
+\subsection{From segment motion to IMU signals}
+BMIR combines the lumbar state with forward sway, roll and relative
+segment rotations to predict specific force and angular velocity
+at each site $s$ (Algorithm~\ref{alg:ssm-sites}). Forward sway $a$
+approximates upper trunk pitch during coordinated sway.
+
+\begin{equation}
+  \begin{aligned}
+    \mathbf q&=(\mathbf r^\top,a,\phi,\boldsymbol\eta^\top)^\top
+       \in\mathbb R^{47},\qquad \boldsymbol\eta\in\mathbb R^{41},\\
+    \mathbf x^\ast&=(\mathbf q^\top,\dot{\mathbf q}^\top,\ddot{\mathbf q}^\top)^\top,
+       \qquad \delta\boldsymbol\theta_s=B_s\mathbf q,\\
+    \delta\mathbf p_s&=J_s\mathbf q,\qquad
+       J_s=J_{\rm pivot}-[\boldsymbol\ell_s]_\times B_s,\\
+    [\mathbf u]_\times\mathbf v&=\mathbf u\times\mathbf v,\qquad
+       \mathbf g_+=g\mathbf e_z .
+  \end{aligned}
+  \label{eq:site-chain}
+\end{equation}
+\begin{equation}
+  \begin{aligned}
+    H_s&=\begin{bmatrix}
+        [\mathbf g_+]_\times B_s & 0 & J_s\\
+        0 & B_s & 0
+      \end{bmatrix},\quad s=1,\ldots,15,\\
+    \begin{bmatrix}\widehat{\mathbf f}_s-\mathbf g_+\\
+                    \widehat{\boldsymbol\omega}_s\end{bmatrix}
+        &=H_s\widehat{\mathbf x}^\ast,\quad
+    \operatorname{Cov}_{\rm cam}(\mathbf y^*_{s,k},\mathbf y^*_{u,j})
+        =H_sP^\ast_{kj}H_u^\top .
+  \end{aligned}
+  \label{eq:site-imu}
+\end{equation}
+
+\begin{algorithm}[!t]
+  \caption{BMIR during postural sway}
+  \label{alg:ssm-sites}
+  \footnotesize
+  \begin{algorithmic}[1]
+    \Require Matched video, 3D segment poses and the smoothed state
+      from Algorithm~\ref{alg:sway-estimation}
+    \Ensure Three-axis specific force and angular velocity at each site
+    \State Retain the smoothed posterior of $\mathbf r$ and its derivatives,
+      including the unseen bend $e$.
+    \State Use forward, left and up axes from video. Infer roll $\phi$
+      with AP tilt $a$ from forehead, thigh and upper-arm
+      tracks. For height $h_s$, view projection $P_v$ and displacement $d$,
+      use the increment likelihood of Table~\ref{tab:ssm-dynamics}.
+    \Statex $\displaystyle\quad d_{vs,ij}=h_sP_v[\mathbf e_x,-\mathbf e_y]\,
+              \Delta_{ij}(a,\phi)^\top+\boldsymbol\epsilon_{vs,ij}.$
+    \State Smooth the 41 centered pose coordinates $\boldsymbol\eta$
+      in Table~\ref{tab:ssm-dynamics}. Use the same Mat\'ern state equations
+      for each added coordinate.
+    \State Treat the reference ankle as fixed and set its position Jacobian
+      to zero. Starting at the ankle, use Eq.~\eqref{eq:site-chain} to compute
+      the position Jacobian of each joint or sensor from its pivot.
+      The vector $\boldsymbol\ell_s$ points from the pivot to that joint
+      or sensor.
+    \State Use $\theta_L$ from Eq.~\eqref{eq:bend-rows} for lumbar pitch
+      and $a$ for upper trunk pitch.
+      Apply Eq.~\eqref{eq:site-imu} to the joint posterior and project
+      its covariance in time as in Eq.~\eqref{eq:band-interval}.
+      Here $\mathbf y^*_{s,k}=H_s\mathbf x^*_k$ and $P^*_{kj}$ is the
+      cross-time state covariance given the video.
+    \State Add fitted sensor noise only for the two recorded lumbar
+      channels in Eq.~\eqref{eq:lumbar-prediction}. For all other channels
+      report uncertainty in the latent motion.
+  \end{algorithmic}
+\end{algorithm}
+
+\subsection{Comparison methods}
+\label{sec:baseline-comparison}
+
+\runinheading{Body lean from pelvis displacement.}
+We approximate sway as a rotation of the body about the ankles.
+We average AP pelvis displacement across views with weights
+$1/s_c^2$. Dividing this displacement by leg length gives the lean
+angle $\phi=\bar p_{\rm pelvis}/(L_s+L_t)$. The uncalibrated estimate
+predicts AP force as $-g\phi$ and pitch rate as $\dot\phi$. For
+calibrated lean, we multiply both predictions by a single nonnegative
+gain fitted by least squares to the training AP force. We also test
+calibrated lean after low-pass filtering $\phi$ at 1\,Hz.
+
+\runinheading{Virtual IMU reconstruction with a learned router.}
+In the five-task evaluation, we compare BMIR with a method that
+uses GVHMR body trajectories and local point tracks to generate four
+candidate reconstructions of three-axis specific force and angular
+velocity. A learned router selects the candidate with the lowest
+predicted loss.
+For each candidate, the ideal IMU model projects the difference between
+translational acceleration $\mathbf b$ and gravity $\mathbf g$ into the
+sensor frame and obtains gyro readings from consecutive rotations,
+\begin{equation}
+  \begin{aligned}
+    \mathbf a(t)&=R(t)^\top\!\bigl(\mathbf b(t)-\mathbf g\bigr),\\
+    \boldsymbol\omega_{t,t+\Delta t}&=
+      \frac{\operatorname{rotvec}\!\bigl(R(t)^\top R(t+\Delta t)\bigr)}{\Delta t}.
+  \end{aligned}
+  \label{eq:specific-force}
+\end{equation}
+Here $R$ maps sensor coordinates to world coordinates and
+$\operatorname{rotvec}$ returns the axis-angle vector. The body-only
+candidate uses WIMUSim to simulate the IMU from 3D body motion.
+It differentiates the GVHMR sensor position twice and uses its
+orientation directly. The track-corrected candidate projects that
+position into each camera and estimates a 3D correction from the
+residual tracks. In each frequency band $\ell$ and frame, with
+sensor site $s$ and view $v$, the correction minimizes
+\begin{equation}
+  \begin{aligned}
+    \mathcal J_2(u)&=\sum_v\bigl\|W_{vs\ell}^{1/2}
+       (P_v u-e_{vs\ell})\bigr\|_2^2,\\
+    e_{vs\ell}&=z_{vs\ell}-P_v p_{s\ell},\qquad
+    u_s^{(2)}=\sum_\ell u_{s\ell}^{(2)},
+  \end{aligned}
+  \label{eq:track-fit}
+\end{equation}
+where $z_{vs\ell}$ is the filtered track in metres, $p_{s\ell}$ the
+filtered body position, $P_v$ the projection onto the view, and
+$W_{vs\ell}$ weights the axes by inverse tracking variance. We take
+the minimum-norm minimizer $u_{s\ell}^{(2)}$ for each band. The
+fixed-pose candidate solves the same problem with $z_{vs\ell}$ as its
+target and updates the mean sensor pose. Both candidates use relative
+motion of neighboring sites to infer orientation changes. The
+gravity-only candidate sets $\mathbf b=0$ and estimates tilt from
+track displacement divided by sensor height, with a gain fitted on
+development participants. Appendix~\ref{app:reconstruction-details}
+details the four reconstructions.
+
+The router chooses one candidate per site $s$ and signal type $m$
+for the full clip. During training we filter waveforms to 0.1-6\,Hz,
+split the clip in halves, and fit each three-axis candidate $X_{k,j}$
+to the measured signal $Y_j$ on half $j$ with a $3\times3$ ridge map
+$A_{k,j}$. Scoring on the opposite half gives
+\begin{equation}
+  \begin{aligned}
+    L_k&=\operatorname{clip}_{[0,2]}\!\left(
+      \frac{\sum_{j=1}^2\|Y_j-X_{k,j}A_{k,3-j}\|_F^2}
+           {\sum_{j=1}^2\|Y_j\|_F^2}\right),\\
+    \Delta^{(k)}&=L_k-L_1,\qquad k=2,3,4.
+  \end{aligned}
+  \label{eq:router-target}
+\end{equation}
+The squared-error regressors $f_{m,k}$ learn these loss changes from
+video-derived features $x_s$ describing body motion, track residuals,
+tracking noise, camera count, and sensor site. At inference,
+\begin{equation}
+  \begin{aligned}
+    \widehat\Delta_{s,m}^{(1)}&=0,\qquad
+    \widehat\Delta_{s,m}^{(k)}=f_{m,k}(x_s)\quad(k=2,3,4),\\
+    r_{s,m}&=\arg\min_{k\in\{1,2,3,4\}}\widehat\Delta_{s,m}^{(k)} .
+  \end{aligned}
+  \label{eq:routing}
+\end{equation}
+We return the three-axis waveform for candidate $r_{s,m}$ directly.
+Incomplete video features trigger a fallback to body motion alone.
+Appendix~\ref{app:router} gives the feature and regressor details, and
+Appendix~\ref{app:extra} reports the five-task evaluation.
+
+\section{Experiments and Results}
+\label{sec:estimation-evaluation}
+
+\subsection{Evaluation protocol}
+\label{sec:matched-protocol}
+We first compared BMIR predictions of three-axis specific force and
+angular velocity with known signals from motion simulations and
+videos of sway. We then compared the predictions
+with IMU recordings from older adults. For the recordings, our primary outcome was lumbar
+AP specific force during eyes-closed sway in the 0.1-3.5\,Hz band.
+Appendix~\ref{app:ssm-secondary} reports the secondary lumbar outcomes.
+
+We reserved five of the 39 participants for sign and axis checks.
+We held out each of the other 34 in turn, keeping both eye conditions
+and all views together.
+
+\begin{table*}[!t]
+  \caption{\textbf{BMIR accuracy in motion simulations and videos of sway.}
+  We report three-axis RMSE and Pearson's $r$ for specific force and angular velocity at 15 sensor sites.}
+  \label{tab:known-sites}
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{2pt}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrrr@{}}
+    \toprule
+    & \multicolumn{4}{c}{Simulated tilt and translation at 0.5\,Hz}
+    & \multicolumn{4}{c@{}}{Video of sway about the ankles at 1\,Hz} \\
+    & \multicolumn{4}{c}{5\,mrad lumbar tilt and 5\,mm translation in phase}
+    & \multicolumn{4}{c@{}}{5\,mm peak lumbar displacement} \\
+    \cmidrule(lr){2-5}\cmidrule(l){6-9}
+    & \multicolumn{2}{c}{Specific force (m/s$^2$)} & \multicolumn{2}{c}{Angular velocity (rad/s)}
+    & \multicolumn{2}{c}{Specific force (m/s$^2$)} & \multicolumn{2}{c@{}}{Angular velocity (rad/s)} \\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(l){8-9}
+    Site & RMSE & $r$ & RMSE & $r$ & RMSE & $r$ & RMSE & $r$ \\
+    \midrule
+    Forehead & 0.0327 & $0.777$ & 0.0040 & $0.851$ & 0.1127 & $\mainresult{0.723}$ & 0.0086 & $0.819$ \\
+    Sternum & 0.0245 & $0.816$ & 0.0028 & $0.919$ & 0.0906 & $\mainresult{0.704}$ & 0.0086 & $0.818$ \\
+    Lumbar & 0.0321 & $0.601$ & 0.0047 & $0.677$ & 0.0785 & $\mainresult{0.699}$ & 0.0082 & $0.849$ \\
+    L upper arm & 0.0272 & $0.774$ & 0.0040 & $0.848$ & 0.0918 & $0.685$ & 0.0086 & $0.818$ \\
+    R upper arm & 0.0267 & $0.782$ & 0.0040 & $0.857$ & 0.0899 & $0.707$ & 0.0085 & $0.820$ \\
+    L wrist & 0.0260 & $0.701$ & 0.0050 & $0.794$ & 0.0732 & $0.604$ & 0.0086 & $0.819$ \\
+    R wrist & 0.0255 & $0.707$ & 0.0049 & $0.800$ & 0.0703 & $0.663$ & 0.0085 & $0.822$ \\
+    L hand & 0.0276 & $0.647$ & 0.0057 & $0.754$ & 0.0695 & $0.571$ & 0.0086 & $0.815$ \\
+    R hand & 0.0274 & $0.641$ & 0.0057 & $0.752$ & 0.0664 & $0.643$ & 0.0086 & $0.819$ \\
+    L thigh & 0.0271 & $0.596$ & 0.0052 & $0.649$ & 0.0593 & $0.557$ & 0.0103 & $0.704$ \\
+    R thigh & 0.0294 & $0.502$ & 0.0060 & $0.501$ & 0.0591 & $0.557$ & 0.0103 & $0.704$ \\
+    L shank & 0.0214 & $0.483$ & 0.0059 & $0.478$ & 0.0236 & $0.360$ & 0.0095 & $0.376$ \\
+    R shank & 0.0243 & $0.327$ & 0.0067 & $0.332$ & 0.0237 & $0.360$ & 0.0095 & $0.383$ \\
+    L foot & 0.0118 & --- & 0.0029 & --- & 0.0006 & --- & 0.0002 & --- \\
+    R foot & 0.0126 & --- & 0.0029 & --- & 0.0008 & --- & 0.0002 & --- \\
+    \bottomrule
+  \end{tabular*}
+  \par\smallskip
+\end{table*}
+
+We measured waveform error by root-mean-square error (RMSE) and
+agreement by signed Pearson correlation $r$ at zero lag. For three-axis
+signals, we averaged squared errors over time and axes and pooled the
+separately centered axes for $r$. We report RMSE alone when the
+reference signal is constant. For the recordings, we report participant
+medians. For paired comparisons, we computed
+the difference within each participant before taking the mean.
+We resampled participants 10,000 times to obtain 95\% confidence
+intervals (CIs). In the tables, bold blue numbers mark
+the key comparisons discussed in the text.
+
+% Experiment 1. course_project/analysis/known_motion/simulated_sites.csv in fall_project.
+\subsection{Simulated tilt, translation and trunk bending}
+\label{sec:simulated-sway}
+We simulated lumbar tilt and AP translation separately and in phase,
+then calculated the motion of each sensor from the segment angles
+(Appendix~\ref{app:ssm-simulation}). With both motions in phase,
+using $m-wd$ from the lumbar fit for upper trunk pitch reversed
+the sternum force waveform ($r=-0.709$). The head and arms
+inherited this error. Using forward sway from separate video tracks
+raised the sternum correlation to $0.816$. Mean three-axis force
+and rate correlations were positive at all 13 moving sites
+(Table~\ref{tab:known-sites}). The feet remained stationary.
+
+At the lumbar site, tilt and translation alone produced nearly equal
+peak AP forces. BMIR tracked the AP waveform during translation
+($r=0.949$) but missed most of the force during tilt
+(Table~\ref{tab:ssm-simulation}). With both motions in phase,
+BMIR tracked the timing ($r=0.948$) but underestimated the amplitude.
+
+To test Eq.~\eqref{eq:unseen-bend}, we compared trunk bending with
+a no-motion control. During bending, the lower and upper trunk
+tilted in opposite directions while the shin, pelvis and upper
+trunk tracks used for sagittal estimation remained fixed. Bending
+changed the true lumbar AP force. With identical tracking noise,
+BMIR predicted the same lumbar AP force and pitch rate in both
+conditions.
+
+% Experiment 2. course_project/analysis/known_motion/rendered_sites.csv in fall_project.
+\subsection{Videos of sway}
+\label{sec:rendered-sway}
+We ran AllTracker and GVHMR on videos of forward and backward
+sway and one stationary control. At 5\,mm peak lumbar displacement
+and 1\,Hz, the median three-axis force correlation across the 34
+fits was $0.699$ at the lumbar site, $0.704$ at the sternum and
+$0.723$ at the forehead (Table~\ref{tab:known-sites}).
+At~5~and~20\,mm, median force and rate correlations were positive
+at all 13 moving sites across all six frequencies.
+
+For the same video, the lumbar AP force alone had a median
+$r$ of $0.956$, yet BMIR recovered only 27.2\% of its amplitude.
+At 1\,mm, some correlations remained negative. At 1.5\,Hz and above,
+BMIR recovered at most 5.4\% of the AP force amplitude at any site
+(Fig.~\ref{fig:ssm-simulation}).
+
+% Experiment 3. AllTracker results/comparison.csv and paired_bootstrap.csv
+\subsection{Force during sway}
+\label{sec:lumbar-results}
+\runinheading{Comparison with simpler estimates.}
+The calibrated lean estimate from pelvis displacement had the lowest
+median RMSE (0.0522\,m/s$^2$). Median waveform correlation was
+0.737 for BMIR and 0.680 for calibrated pelvis lean
+(Table~\ref{tab:matched-ap}). The mean paired difference was
+$+0.011$ (95\% CI $[-0.020,0.038]$).
+BMIR's mean RMSE was lower than that of two baselines, one that
+predicted zero AP force at every frame and one that estimated lean
+from lumbar tracks (Appendix~\ref{app:ssm-paired}). We found no
+clear difference in RMSE between BMIR and calibrated lean.
+The mean paired difference (BMIR minus calibrated lean) was
+$+0.0035$\,m/s$^2$ (95\% CI $[-0.0020,0.0130]$).
+For lumbar anteroposterior sway power, ICC(A,1) was 0.928 for BMIR
+versus 0.477 for calibrated pelvis lean with eyes open, and 0.926
+versus 0.812 with eyes closed (Table~\ref{tab:ssm-agreement}).
+Mean absolute error was also lower for BMIR in both conditions.
+
+% Experiment 4. AllTracker results/step2.csv and fit_diagnostics.csv
+\runinheading{Effect of each BMIR component.}
+The largest drop in median RMSE came from fitting a separate
+displacement scale factor for the shin, pelvis and upper trunk.
+With tracking errors correlated across frames, this step reduced
+median RMSE from 0.0646 to 0.0551\,m/s$^2$. Adjusting sway amplitude
+and time scale for each participant reduced it to 0.0543\,m/s$^2$.
+With the same parameters, the Kalman filter alone gave a similar
+median RMSE (0.0553\,m/s$^2$).
+
+\begin{table}[H]
+  \caption{Median RMSE and Pearson's $r$ for lumbar AP force during
+  eyes-closed sway (0.1-3.5\,Hz).}
+  \label{tab:matched-ap}
+  \centering
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrr@{}}
+    \toprule
+    Method & RMSE (m/s$^2$) & $r$ \\
+    \midrule
+    Zero AP force & 0.0677 & --- \\
+    IMU from 3D body motion & 0.0871 & 0.187 \\
+    Lean from lumbar tracks & 0.0633 & 0.700 \\
+    \midrule
+    \multicolumn{3}{@{}l}{\textit{Lean from pelvis tracks}} \\
+    \quad Uncalibrated & 0.0612 & 0.680 \\
+    \quad Calibrated & \mainresult{0.0522} & 0.680 \\
+    \quad Calibrated, 1\,Hz low-pass & 0.0524 & 0.669 \\
+    \midrule
+    \multicolumn{3}{@{}l}{\textit{BMIR variants with Kalman smoothing}} \\
+    \quad Independent tracking errors & 0.0693 & 0.658 \\
+    \quad Correlated tracking errors & 0.0646 & 0.681 \\
+    \qquad $+$ Scale per body region & 0.0551 & 0.720 \\
+    \qquad $+$ Participant-specific sway parameters & 0.0543 & \mainresult{0.737} \\
+    \midrule
+    BMIR (Kalman filter) & 0.0553 & 0.727 \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+% Experiment 5. AllTracker steps34/results/bands.csv, decisions.csv and timing.csv
+% Site-by-band heatmap from biomechanical/results/sway_bands.csv (eyes_closed, ax).
+\subsection{Agreement across frequencies}
+\label{sec:frequency-response}
+During eyes-closed sway, squared coherence for AP specific
+force at 0.2-0.5\,Hz was highest at the lumbar site (0.478),
+followed by the thighs (0.367-0.368) and forehead (0.354).
+At 1-2\,Hz, only the forehead (0.122) and sternum (0.108)
+exceeded 0.05. At 2-3.5\,Hz, all sites were below 0.05
+(Fig.~\ref{fig:site-coherence}).
+
+\begin{figure}[!b]
+  \centering
+  \includegraphics[width=.90\linewidth]{figures/bayes_coherence.png}
+  \caption{Squared coherence between BMIR predictions
+  and worn IMU recordings of anteroposterior specific force during
+  eyes-closed sway ($n=31$). L and R denote left and right.}
+  \label{fig:site-coherence}
+\end{figure}
+
+For lumbar AP force, BMIR's median $r$ fell from 0.786 at
+\mbox{0.1-1\,Hz} to 0.225 at \mbox{1-3.5\,Hz}. We compared measured
+squared coherence with BMIR's prediction in Eq.~\eqref{eq:expected-coherence}.
+For this exploratory comparison we also applied the video-derived
+scale factors to $\sigma_e$ and $\lambda_e$. This changes the
+predicted coherence while leaving the predicted waveform unchanged.
+
+\begin{table}[H]
+  \caption{Lumbar AP force by frequency band during eyes-closed sway.
+  Amplitude ratios show the median fraction of measured amplitude
+  recovered by BMIR.}
+  \label{tab:ap-bands}
+  \centering
+  \small
+  \setlength{\tabcolsep}{2pt}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+    \toprule
+    & \multicolumn{2}{c}{Squared coherence} & Amplitude \\
+    \cmidrule(lr){2-3}
+    Band (Hz) & Expected & Measured & ratio \\
+    \midrule
+    0.2-0.5 & 0.347 & 0.478 & 0.534 \\
+    0.5-1 & 0.192 & 0.327 & 0.329 \\
+    1-2 & 0.087 & 0.041 & 0.147 \\
+    2-3.5 & 0.043 & 0.016 & 0.045 \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+BMIR underestimated coherence in the two lower bands and
+overestimated it in the two higher bands (Table~\ref{tab:ap-bands}).
+
+A constant gain preserves coherence, so we also compared amplitudes.
+At 0.2-0.5\,Hz, BMIR predicted only 53.4\% of the
+lumbar AP force amplitude measured by the worn IMU (median across
+participants). This fraction fell to 32.9\% at 0.5-1\,Hz.
+Appendix~\ref{app:ssm-spectra} compares squared coherence at 0.1\,Hz
+intervals with a chance threshold based on random phase shifts.
+
+\subsection{Calibration of prediction intervals}
+\label{sec:calibration}
+BMIR models sensor noise for lumbar AP force and pitch rate only
+(Algorithm~\ref{alg:ssm-sites}). In a separate simulation from this
+fitted model, the 95\% intervals covered 94.6\% of lumbar AP readings.
+On real recordings,
+we also judged how narrow the intervals were. We required 90-98\%
+mean coverage and a lower interval score than the fixed-width
+intervals for calibrated lean from pelvis displacement. The score
+equals the width plus 40 times the distance of the reading outside
+the interval. We
+averaged each measure within trials and then across participants.
+
+\begin{table}[H]
+  \caption{Pointwise 95\% prediction intervals for lumbar AP force during
+  eyes-closed sway. Values are means across participants.
+  Width and score are in $\mathrm{m/s^2}$. Lower scores are better.}
+  \label{tab:ap-intervals}
+  \centering
+  \small
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+    \toprule
+    Method & Coverage & Width & Score \\
+    \midrule
+    Calibrated lean & 94.7\% & 0.283 & \mainresult{0.565} \\
+    Calibrated lean, 1\,Hz low-pass & 94.7\% & 0.282 & 0.559 \\
+    BMIR (Kalman smoother) & \mainresult{96.0\%} & 0.321 & \mainresult{0.598} \\
+    BMIR (Kalman filter) & \mainresult{97.7\%} & 0.365 & \mainresult{0.436} \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\begin{figure*}[!t]
+  \begin{minipage}{\columnwidth}
+    \setlength{\intextsep}{0pt}
+    \begin{table}[H]
+      \caption{BMIR versus worn IMUs during sway. Median three-axis
+      RMSE and $r$ for specific force (0.1-3.5\,Hz).}
+      \label{tab:sway-force}
+      \centering
+      \small
+      \renewcommand{\arraystretch}{1.25}
+      \setlength{\tabcolsep}{3pt}
+      \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+        \toprule
+        & \multicolumn{2}{c}{Eyes closed ($n=31$)}
+        & \multicolumn{2}{c@{}}{Eyes open ($n=32$)} \\
+        \cmidrule(lr){2-3}\cmidrule(l){4-5}
+        Site & RMSE (m/s$^2$) & $r$ & RMSE (m/s$^2$) & $r$ \\
+        \midrule
+        Lumbar   & 0.0367 & \mainresult{0.660} & 0.0288 & \mainresult{0.538} \\
+        Sternum  & 0.0556 & 0.479 & 0.0493 & 0.403 \\
+        Forehead & 0.0698 & 0.506 & 0.0527 & 0.370 \\
+        \bottomrule
+      \end{tabular*}
+    \end{table}
+    \medskip
+    \footnotesize
+    Here $r$ pools all three axes. Appendix~\ref{app:sway-sites} gives
+    results for all 15 sites (Table~\ref{tab:ssm-sites} and Fig.~\ref{fig:ssm-axes}).
+  \end{minipage}\hfill
+  \begin{minipage}{\columnwidth}
+    % biomechanical/results/sway_sites.csv, sensor 6360, method state, band main.
+    \centering
+    \includegraphics[width=\linewidth]{figures/bayes_lumbar_axes.png}
+    \caption{Median zero-lag Pearson $r$ between BMIR predictions and
+    worn lumbar IMU signals by axis during sway (0.1-3.5\,Hz).}
+    \label{fig:lumbar-axes}
+  \end{minipage}
+\end{figure*}
+
+With the shared prior, the smoother met the coverage target but scored
+worse than calibrated lean (Table~\ref{tab:ap-intervals}). Scaling the
+bend prior improved the mean score and narrowed the intervals, but
+coverage fell below 90\% for 11 of 31 participants, up from two.
+The Kalman filter met both criteria in the full sample.
+Its score advantage depended
+on one recording (Appendix~\ref{app:ssm-intervals}).
+The filter's covariance estimates agreed with state errors in
+simulations drawn from BMIR (Appendix~\ref{app:kalman-consistency}).
+In the recordings, camera innovations remained autocorrelated and
+the filter overestimated lumbar AP error.
+
+% Experiment 7. AllTracker steps34/results/bands.csv and bend_test_results/summary.csv
+\subsection{How much error can trunk bend explain?}
+\label{sec:bend-error}
+With the shared prior, unobserved bend (Eq.~\eqref{eq:unseen-bend})
+accounted for 83\% of the smoother's predicted AP error power on average
+over 0.1-3.5\,Hz and 95\% at 0.2-0.5\,Hz. Scaling the prior reduced
+the median ratio of bend power to total observed error power over
+0.1-3.5\,Hz from 2.47 to 0.65.
+
+We estimated bend rate from the difference between the lumbar
+and sternum gyroscopes. Adding the corresponding force to the
+video prediction reduced error power by a median of 1.2\%
+(95\% CI $[-4.2\%,7.3\%]$). The gyroscope difference includes
+sensor error and the part of bend already predicted from video
+(Appendix~\ref{app:ssm-bend}). The simulation in
+Section~\ref{sec:simulated-sway} shows how trunk bending can change
+lumbar force without moving the three points used for sagittal estimation.
+The shared prior appears to overestimate bend uncertainty in these recordings.
+
+% Balance the two columns on the last page of the main text.
+\newpage
+\subsection{Agreement across sites and axes}
+\label{sec:sway-sites}
+Of the three sites in Table~\ref{tab:sway-force}, the lumbar
+site had the highest three-axis force correlation in both eye
+conditions. Among the six lumbar signals, AP force showed the
+strongest correlation, followed by pitch rate (Fig.~\ref{fig:lumbar-axes}).
+
+Using forward sway to estimate upper trunk pitch reduced sternum
+force RMSE in all 63 matched trials (Appendix~\ref{app:sway-sites}).
+
+\section{Discussion}
+A virtual IMU can capture differences in lumbar AP sway power
+across participants without matching the timing of each force peak.
+Agreement in power over the full band can also mask errors at
+individual frequencies. Because BMIR attenuated faster fluctuations
+more strongly, measures that emphasize rapid changes in force,
+such as jerk cost, need separate validation.
+
+Additional camera views may reduce tracking error, but even exact
+measurements of the same three displacements leave residual trunk
+bend unobserved in our model. Tracking the lower trunk relative to
+the pelvis could help distinguish lumbar tilt from mean trunk tilt.
+
+\subsection{Limitations and generalization}
+The lumbar model assumes small sagittal tilts and fixed ankles.
+The simulations also coupled arm motion to trunk tilt, limiting
+what they tell us about independent arm movements.
+
+Differences between views cannot reveal tracking errors shared by
+all cameras. The error bound and interval widths depend on the
+assumed variability of residual bend, which we could not measure
+directly. Even with adequate mean coverage, prediction intervals
+can be too narrow for some participants.
+
+We evaluated a small cohort of older adults in one laboratory.
+Whether BMIR can detect changes within a person across visits or
+generalize to other camera setups remains untested.
+
+\section{Conclusion}
+BMIR uses Bayesian state estimation to reconstruct IMU signals
+at 15 sites from video. For lumbar AP force during eyes-closed
+sway, we found no clear difference in waveform error between
+BMIR and calibrated pelvis lean. BMIR agreed more closely with
+worn IMUs for lumbar AP sway power in both eye conditions.
+
+\label{LastMainTextPage}
+\clearpage
+\appendices
+
+\section{Data and Methods}
+
+\subsection{Participants and mobility recordings}
+\label{app:dataset}
+
+\runinheading{Cohort and clinical measures.}
+We recruited 41 older adults aged 65-86 years (24 women and 17 men).
+All gave informed consent, and two physicians attended assessments at the
+Aging, Mobility, and Cognitive Health Laboratory. After two data-quality
+exclusions, the paired dataset included 39 participants. Mean height was
+169.1\,cm (SD 9.8), mean gait speed at clinical assessment was 0.93\,m/s
+(SD 0.25), and the median Clinical Frailty Scale score was 2
+(interquartile range 1-3).
+
+\runinheading{Recording protocol.}
+Five fixed cameras recorded the assessment room at 30 frames per second
+($2688\times1520$ pixels). Participants wore 15 APDM/Moveo IMUs on the
+forehead, sternum, lower back, and both upper arms, wrists, hands, thighs,
+shanks, and feet. Each IMU recorded three-axis acceleration and angular
+velocity at 128\,Hz. Participants performed a six-minute walk, separate
+eyes-open and eyes-closed sway trials, a $360^\circ$ turn in each direction,
+five chair rises, and the Timed Up and Go test. Each sway trial lasted
+about 30 seconds.
+
+\runinheading{Synchronization.}
+We estimated the offset between video and IMU clocks by correlating
+thigh angular velocity from video landmarks with the corresponding thigh
+gyroscope signal during movement. We used recorder timestamps to align
+camera views and transfer timing to quiet sway within the same session,
+allowing for clock drift when multiple movement intervals supported it.
+For one split sway trial, we estimated the gap from the difference between
+the IMU duration and the two video segments' combined duration. We
+interpolated video motion onto the original 128\,Hz IMU timestamps and
+scored only valid overlapping samples. Timing accuracy was not independently
+verified.
+
+\begin{table}[H]
+  \caption{Participants by task in the development ($n=5$) and
+  evaluation ($n=35$) groups.}
+  \label{tab:data}
+  \centering
+  \small
+  \setlength{\tabcolsep}{2pt}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+    \toprule
+    Task & Dev. & Eval. & Clips & Scored \\
+    \midrule
+    Walk & 5 & 35 & 792 & 792 \\
+    $360^\circ$ turn & 5 & 33 & 33 & 33 \\
+    Chair rises & 5 & 33 & 33 & 33 \\
+    Timed Up and Go & 5 & 35 & 73 & 72 \\
+    Eyes open & 5 & 34 & 34 & 34 \\
+    Eyes closed & 5 & 34 & 35 & 35 \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\subsection{Four candidate reconstructions for the learned router}
+\label{app:motion-details}
+
+\subsubsection{Problem formulation}
+\label{app:formulation}
+
+Given a video clip $V$ of a participant performing a mobility assessment,
+our goal is to reconstruct inertial signals at $S=15$ anatomical sensor
+locations. When multiple cameras observe the clip, $V$ includes their
+time-aligned views. For each sensor $s\in\{1,\ldots,S\}$, we estimate
+three-axis specific force and angular velocity, denoted by
+$\hat{\mathbf a}_s,\hat{\boldsymbol\omega}_s\in\mathbb{R}^{T\times3}$,
+where $T$ is the number of sensor time samples. We also retain the estimated
+sensor orientation for downstream gait and balance analysis.
+
+Section~\ref{sec:baseline-comparison} defines the four reconstruction
+candidates and the routing decision for each site and signal type.
+The implementation below applies Eq.~\eqref{eq:specific-force} to those
+candidates.
+
+\subsubsection{Measuring body motion and tracking points in video}
+
+\runinheading{Body motion.}
+Following earlier virtual IMU work~\cite{kwon2020imutube,kwon2021approaching},
+we use pretrained GVHMR~\cite{shen2024gvhmr} to estimate the shape,
+pose, and trajectory of an SMPL-X body~\cite{pavlakos2019smplx} from
+video recorded by one camera.
+We attach each virtual sensor at a fixed position and orientation on its
+body segment. We express its position $p_s(t)$ and translational
+acceleration $b_s(t)$ in global coordinates. The rotation matrix $R_s(t)$
+maps vectors from sensor coordinates to global coordinates.
+WIMUSim converts these trajectories into inertial readings using
+Eq.~\eqref{eq:specific-force}~\cite{oishi2025wimusim}.
+
+\runinheading{Point tracking at sensor sites.}
+We use AllTracker to track points near each visible sensor site. Consider the lumbar sensor. We use anatomical landmarks from
+RTMW-L to locate a patch on the lower back~\cite{jiang2024rtmw}, then use
+AllTracker to follow points on that patch through the video
+crop~\cite{harley2025alltracker}. At each frame, we take the median
+frame-to-frame displacement of the confidently tracked points. Accumulating
+these displacements gives a trajectory for the lumbar site. Comparing this
+trajectory with the projected motion of the 3D body tells us how much to
+correct the estimated lumbar motion. The gravity-from-tilt estimate uses
+the horizontal displacement of the same site to estimate trunk lean.
+We repeat this procedure at the other visible sites with both pretrained
+models held fixed.
+
+To express the tracks in physical units, we subtract an independent
+estimate of camera motion obtained from background patches before
+accumulating the displacements. We convert pixels to metres by aligning
+the image landmarks with the height-scaled 3D body and updating the scale
+as the participant's distance from the camera changes.
+
+\subsubsection{Reconstructing inertial signals from motion}
+\label{app:reconstruction-details}
+\label{sec:reconstructions}
+
+The body model estimates how each sensor site moves in 3D, while the point
+tracks measure its displacement in the image. A large turn may be clear in
+the fitted body, while a small sway may be easier to see in the tracks.
+We use these measurements in four ways. Each gives a translational
+acceleration $b_s^{(k)}$ and an orientation $R_s^{(k)}$ for sensor $s$.
+Substituting these into Eq.~\eqref{eq:specific-force} gives the accelerometer
+and gyroscope waveforms for reconstruction $k$. We use $\mathcal J_k$
+for the motion or calibration objective and $L_k$ for the waveform
+loss used to train the router (Eq.~\eqref{eq:router-target}).
+
+\runinheading{1. Body motion alone.}
+We simulate each sensor as if it were rigidly attached to its segment of
+the reconstructed 3D body. To obtain the accelerometer reading, we compute
+acceleration from the sensor's 3D position over time, subtract gravity,
+and express the result in the sensor's axes. The gyroscope reading comes
+from how the segment rotates between successive samples. For the body-model
+position $p_s$ and orientation $R_s$, the inputs to the simulator are
+\begin{equation*}
+  b_s^{(1)}=\ddot p_s, \qquad R_s^{(1)}=R_s .
+\end{equation*}
+No further fit is needed. Let $E_{\rm meas}$ be the measured waveform
+energy and $E_{\rm res}^{(1)}$ the residual energy after alignment.
+The reference loss for routing is
+\[
+ L_1=\operatorname{clip}_{[0,2]}
+     \left(E_{\rm res}^{(1)}/E_{\rm meas}\right).
+\]
+
+\runinheading{2. Correcting body motion with point tracks.}
+For each frame, GVHMR gives the 3D position of the virtual sensor. We
+project that position into each camera view to predict how the sensor should
+move across the image. AllTracker provides a second measurement by following
+visible points on the body near the sensor. For example, if points on the
+lower back shift farther left than the projected lumbar sensor, the difference
+is evidence for a leftward correction in that view.
+
+Let $P_v\in\mathbb R^{2\times3}$ project displacements in global coordinates
+onto the image axes of view $v$. We split the tracks and body motion into four
+frequency bands (0.1-0.5, 0.5-1, 1-2 and 2-4\,Hz). The lower cutoff
+suppresses tracking drift and the upper cutoff limits the jitter amplified
+by differentiation. At each frame, we fit the 3D correction by
+weighted least squares over valid views in Eq.~\eqref{eq:track-fit}.
+The diagonal matrix $W_{vs\ell}$ weights each image axis by its inverse
+tracking variance. Each axis variance combines camera noise and uncertainty
+in the pixel-to-metre scale. For a fixed site, band and frame, suppressing
+these indices gives the minimum-norm solution
+\[
+  u=\left(\sum_v P_v^\top W_v P_v\right)^{\dagger}
+       \sum_v P_v^\top W_v e_v ,
+\]
+where $\dagger$ denotes the Moore-Penrose pseudoinverse. This solution
+retains the body estimate in unobserved directions. With one view, the
+correction along the viewing direction is zero.
+
+For orientation, we pair site $s$ with a neighbor $n$ (e.g., lumbar with
+sternum). We fit the change $\delta c_s$ in $c_s=p_s-p_n$ with
+Eq.~\eqref{eq:track-fit} using the residual difference $e_{vs\ell}-e_{vn\ell}$
+and its own inverse variances. The fit uses only views that see both sites.
+We estimate the scale error on their relative motion because both patches
+share the same scale. A small rotation vector $\alpha$ changes the site
+separation by $\delta c_s\simeq\alpha\times c_s$. The pair constrains only
+the rotation perpendicular to $c_s$, which we recover by taking the cross
+product with $c_s$. With $\operatorname{Rot}$ the inverse of
+$\operatorname{rotvec}$, the small-angle update is
+\begin{equation}
+  \begin{aligned}
+    Q_s^{(2)}&=\operatorname{Rot}\!\left(
+      \frac{c_s\times\delta c_s}{\max(\|c_s\|_2^2,(0.05\,\mathrm{m})^2)}\right),\\
+    b_s^{(2)}&=\ddot p_s+\ddot u_s^{(2)},\qquad R_s^{(2)}=Q_s^{(2)}R_s .
+  \end{aligned}
+  \label{eq:neighbor-rotation}
+\end{equation}
+The 5\,cm lower bound on the separation limits the correction when the
+sites are close.
+
+\runinheading{3. Estimating motion from point tracks with a fixed reference pose.}
+We use the 3D body model to place each sensor once, at its median position
+$\bar p_s$ and mean orientation $\bar R_s$ over the clip. With the
+reference displacement set to zero in each band, the minimum-norm
+fit in Eq.~\eqref{eq:track-fit} gives the full displacement,
+\[
+  \begin{aligned}
+    \mathcal J_3(u)&=\sum_v\bigl\|W_{vs\ell}^{1/2}
+                       (P_v u-z_{vs\ell})\bigr\|_2^2,\\
+    u_{s\ell}^{(3)}&\in\arg\min_{u\in\mathbb R^3}\mathcal J_3(u),\quad
+    u_s^{(3)}=\sum_\ell u_{s\ell}^{(3)} .
+  \end{aligned}
+\]
+For the lumbar sensor, for example,
+we use the points that AllTracker follows on the lower back to estimate
+its 3D displacement $u_s^{(3)}$. We use the movement of the chest relative to the lower back
+to estimate trunk tilt and the corresponding change in sensor orientation
+$Q_s^{(3)}$. This lets the virtual sensor follow a small sway visible in the
+video even when the fitted body pose fluctuates from frame to frame. The
+tracked displacement supplies the acceleration, and the estimated rotation
+from Eq.~\eqref{eq:neighbor-rotation} updates the reference orientation, giving
+\begin{equation*}
+  b_s^{(3)}=\ddot u_s^{(3)}, \qquad R_s^{(3)}=Q_s^{(3)}\bar R_s .
+\end{equation*}
+
+\runinheading{4. Gravity from tilt.}
+When a person leans forward, the sensor tilts with the body. Gravity then
+contributes differently to each accelerometer axis. We model sway as
+a lean about the feet and set translational acceleration to zero.
+
+In each view, the heel-to-toe direction and the line from the right
+shoulder to the left shoulder define the projected forward and left axes.
+We invert this two-axis projection to express the tracks in metres
+along both directions. We average the resulting vectors across views
+to obtain $\mathbf d_s$, giving more weight to views where the person
+appears larger and timing is more precise. We keep motion up to 2\,Hz
+and reduce noise in four 0.5\,Hz bands using disagreement between views.
+With one view, we use noise
+estimates from the development recordings.
+
+Write $\mathbf d_s=(d_{s,F},d_{s,L})^\top$ for forward and leftward
+displacement and $h_s$ for the site's height above the feet. For
+development participant $i$, let $\rho_{is}$ be the median across
+sway trials of the ratio of measured to unit-gain predicted RMS
+acceleration in the 0.1-1\,Hz band. We calibrate the angle gain by
+\[
+  \begin{aligned}
+    \mathcal J_4(\gamma)&=\sum_i |\gamma-\rho_{is}|,\\
+    \gamma_s&=\max\{0.15,\operatorname{median}_i \rho_{is}\}\\
+      &\in\arg\min_{\gamma\geq 0.15}\mathcal J_4(\gamma).
+  \end{aligned}
+\]
+We keep this gain fixed at inference (Appendix~\ref{app:sway-calibration}).
+We hold the feet still and use the body model wherever other sites
+lack tracks. In the mean sensor frame (forward, left, up), the gravity-from-tilt method uses sway
+\begin{equation}
+  \begin{aligned}
+    \boldsymbol\theta_s&=\gamma_s\mathbf d_s/h_s,\\
+    Q(\boldsymbol\theta_s)&=
+       \operatorname{Rot}\!\bigl((\theta_{s,L},-\theta_{s,F},0)^\top\bigr),\\
+    b_s^{(4)}&=0,\qquad R_s^{(4)}=\bar R_s Q(\boldsymbol\theta_s).
+  \end{aligned}
+  \label{eq:tilt}
+\end{equation}
+The five-task evaluation uses this sign convention. We also test
+$Q(-\boldsymbol\theta_s)$ using videos of lateral sway
+(Appendix~\ref{app:controlled-sway}). For the separate signed AP
+comparison, we keep the saved waveform and also invert the tilt
+relative to the mean body orientation, then recompute the gravity
+projection. Neither estimate uses the held-out IMU to choose a sign.
+Proposition~\ref{prop:tilt} describes the trade-off between omitting
+translation and amplifying tracking error by differentiation.
+
+\subsection{Expected-loss routing}
+\label{app:router}
+
+The rule in Eq.~\eqref{eq:routing} follows performance-based algorithm
+selection~\cite{xu2008satzilla} and learned gating~\cite{jacobs1991mixtures}.
+Each training example pairs video and measured IMU data for one clip,
+sensor site, and signal type.
+
+\runinheading{Video features.}
+Both signal types share one feature vector per clip and site. We detrend
+and reflect-pad 30\,Hz position trajectories before splitting them at
+0.1, 0.5, 1, 2, and 4\,Hz. Each band gives the RMS 3D body displacement,
+per-axis RMS residual between the tracks and projected body motion, and
+per-axis tracking noise standard deviation. The last two pool squared
+residuals and noise variances across views, weighted by valid frames.
+Track noise combines camera noise (from cross-view differences or pixel
+noise calibration) and pixel-to-metre scale uncertainty. We floor the 12
+values in metres at $10^{-5}$ before taking $\log_{10}$. We add the mean
+camera count per supported frame, averaged over bands, and nine one-hot
+site indicators for foot,
+forearm (wrist), forehead, hand, lumbar, shank, sternum, thigh, and upper
+arm. Left and right share a category. Ridge and boosted trees use all 22
+inputs. Isotonic regression uses the $\log_{10}$ of the root-sum-square
+of the four floored body-movement values.
+
+\runinheading{Candidate-error target.}
+For Eq.~\eqref{eq:router-target}, we score the longest continuous interval
+with valid paired samples and finite values on all axes for all four
+candidates. We require at least
+2.5\,s and a measured RMS of at least $10^{-10}$ after mean removal and
+zero-phase 0.1-6\,Hz Butterworth filtering (order 2). On half $j$, we
+fit a $3\times3$ ridge map $A_{k,j}$ from filtered candidate $X_{k,j}$ to
+measured waveform $Y_j$ with no intercept and penalty
+$0.02\|X_{k,j}\|_F^2/3+10^{-10}$. We apply each map to the opposite half.
+The fit permits axis mixing and changes in amplitude. Consequently, $L_k$
+quantifies residual error after a general linear fit. The RMSE analysis
+in Fig.~\ref{fig:signal-rmse} uses a norm-preserving rotation.
+
+\runinheading{Regression and model selection.}
+All regressors minimize squared error on $\Delta^{(k)}$. Isotonic regression
+is nondecreasing and clips inputs to the fitted range. Ridge selects its
+$\ell_2$ penalty by leave-one-example-out mean squared error over 12
+log-spaced weights from $10^{-2}$ to $10^3$. Histogram gradient boosting
+uses depth 3, up to 150 iterations, learning rate 0.05, seed 0, up to 255
+bins per feature, and at least 20 examples per leaf. Above 10,000 fitting
+rows, it reserves 10\% for early stopping (patience 10, tolerance $10^{-7}$).
+
+We assign the sorted IDs of the 34 training participants round-robin to
+five inner folds, keeping each participant's clips and sites together.
+For each signal type and model family, we route the validation examples
+with Eq.~\eqref{eq:routing} and average the selected $L_k$ within
+participants and then across them. We refit the lowest-loss family on all
+34 participants. Ties favor isotonic regression, ridge regression, and
+boosted trees in that order. In the expanded evaluation, isotonic
+regression was selected for all 35 accelerometer folds and 30 of the 35
+gyroscope folds. Boosted trees were selected for the other five gyroscope
+folds.
+
+\runinheading{Missing tracks.}
+A camera needs at least five valid track steps and $\max(6,0.35T)$ valid
+frames out of $T$, excluding gaps of 0.35\,s or longer. Incomplete vectors
+are omitted from fitting and routed to body motion alone. At outer test
+time, the predicted change for gravity from tilt is zero at non-foot sites
+where usable tilt tracks collectively cover less than 75\% of frames.
+
+\subsection{Gait and balance feature extraction}
+\label{app:features}
+
+We detect gait events from shank and foot motion, segment turns and chair
+transfers, and identify continuous sway intervals separately in measured
+and virtual IMU signals. We also compute correlations and timing differences
+between sensor sites. We apply the same event detection rules, feature
+definitions, and quality checks to both sources and omit values with
+insufficient data or missing events.
+
+\begin{table*}[!t]
+  \caption{\textbf{Gait and balance features by category (Fig.~\ref{fig:icc-body}).}
+  Each feature had matched values from worn IMUs, the body model and the
+  router.}
+  \label{tab:feature-categories}
+  \centering
+  \small
+  \renewcommand{\arraystretch}{1.15}
+  \begin{tabularx}{\linewidth}{@{}lrY@{}}
+    \toprule
+    Category & Features & Examples \\
+    \midrule
+    Timing & 39 & Cadence, stride time and turn duration \\
+    Variability \& symmetry & 39 & Stride-time variation and left-right ratios \\
+    Counting & 16 & Completed chair rises, steps and hesitations during turns, and four ratios of opposing motion during sway \\
+    Speed \& range & 78 & Gait speed, peak turn speed and trunk excursion \\
+    Posture angle & 28 & Head pitch and trunk inclination \\
+    Limb \& trunk coordination & 590 & Angular speed correlations between sites and arm-leg timing differences \\
+    Sway magnitude & 134 & Acceleration RMS, jerk cost and sway area \\
+    Sway frequency \& shape & 136 & Mean frequency, spectral bandwidth and skewness \\
+    Sway complexity & 104 & Sample entropy and multiscale entropy \\
+    \midrule
+    Total & 1,164 & \\
+    \bottomrule
+  \end{tabularx}
+\end{table*}
+
+\runinheading{Counting.}
+Twelve features count events. The other four measure how often the trunk
+and thighs rotate in opposite directions, weighted by the magnitude of
+the product of lumbar and mean thigh angular velocities. We compute this
+fraction in two bands (0.1-1 and 1-2\,Hz) for each eye condition.
+
+\runinheading{Lumbar sway measures.}
+We low-pass filter lumbar acceleration at 3.5\,Hz and center each
+horizontal axis within each continuous sway interval. We report RMS
+acceleration separately for the anterior-posterior (AP) and
+medial-lateral (ML) axes. For the two-axis signal $a(t)$, jerk cost is
+$\frac{1}{2}\int\|\dot a(t)\|^2\,dt$. Sway area is the area of the
+95\% covariance ellipse in the acceleration plane. For intervals of at
+least 10\,s, we resample at 10\,Hz and compute mean frequency as the
+power-weighted mean over 0.1-3.5\,Hz using the sum of the AP and ML
+Hann periodograms.
+
+\subsection{Inputs and models for AP sway}
+\label{app:sway-inputs}
+
+\runinheading{Tracks and body geometry.}
+We use AllTracker~\cite{harley2025alltracker} on every third frame
+and repeat the analysis with Lucas-Kanade~\cite{lucas1981registration}
+on the same frames and patches. The heel-to-toe and shoulder directions
+define the ground axes in each view. We project displacements onto
+the forward axis, convert them to metres and center each track.
+We subtract background motion when available unless its range exceeds
+both 5\,cm and the pelvis range. We mask foot movement and exclude
+interpolation gaps longer than 0.12\,s.
+
+We scale the GVHMR body~\cite{shen2024gvhmr} to the participant's
+height to estimate segment lengths. The shin patch lies 38\% of the way from
+ankle to knee. The pelvis and upper trunk patches lie at 12\% and
+77\% of the hip-to-shoulder height. We use their separation for
+$L_{\rm trunk}$ and approximate the pelvis patch displacement by
+hip displacement. The first spine joint sets the lumbar height $h_L$
+above the hip. The second divides the tracked trunk span into lower
+and upper parts, with $w$ constrained to $[0.05,0.95]$.
+
+\runinheading{Paired recordings.}
+We synchronized the video and IMU recordings of quiet sway
+using the time offset estimated from movement trials in the same
+session (Appendix~\ref{app:dataset}). For each trial, we used the
+longest common interval with valid lumbar IMU and body-model signals
+and a pelvis track, requiring at least 10\,s. We filtered the recorded
+and body-model signals with a forward-backward eighth-order 10\,Hz
+Butterworth low-pass before interpolating onto the 30\,Hz grid and
+removing the mean. We retained the anatomical $x$ accelerometer and
+$y$ gyroscope axes. We fitted no rotation, gain or time shift to the
+held-out IMU.
+
+\runinheading{Body lean from pelvis displacement.}
+For a simple comparison, we average the available pelvis tracks with
+weights $1/s_c^2$, where $s_c$ is the scale in metres per pixel.
+Dividing this displacement by $L_s+L_t$ gives a lean angle $\phi$.
+We predict $-g\phi$ and $\dot\phi$. The calibrated version fits one
+nonnegative gain by least squares without an intercept on training
+AP force in the 0.1-3.5\,Hz band. We average the loss over eye
+conditions within each person and give each person equal weight.
+Both channels use the same gain. A further comparison applies a
+zero-phase fourth-order Butterworth low-pass at 1\,Hz to $\phi$.
+For these calibrated predictions, interval half-widths are the 95th
+percentiles of absolute errors from leaving out each training
+participant in turn. We weight participants equally within each
+condition, channel and band.
+
+\runinheading{Development of the lumbar model.}
+The two-stage model converts tracks to shin, thigh and mean trunk angles.
+It smooths these three angles with fixed dynamics, then fits the two
+bend coefficients by ridge regression with $e=0$. The joint model
+estimates motion and sensor parameters together. Variant A assumes
+a rigid trunk ($d=0$). Variant B learns bend using lumbar AP force and
+pitch rate. Variant C adds sternum, thigh and shin pitch rates during
+training. In the two-stage model, the leg gyroscopes refine the training angles
+and the sternum rate enters the regression. In the joint model, all
+three enter the likelihood. The lumbar component of BMIR uses the
+same IMU channels as variant B.
+
+The joint model combined views before fitting and high-pass
+filtered the training signals at 0.1\,Hz. Its fold fits started from a
+pooled fit that included the held-out participant. The BMIR fits
+use training participants alone for initialization and retain slow
+variation after centering. Both the two-stage and joint models used
+a 3.5\,Hz low-pass followed by centering, so their reference signals
+include frequencies below 0.1\,Hz.
+
+\section{Proofs and Additional Derivations}
+\label{app:proofs}
+
+\subsection{Why different motion representations are needed}
+\label{app:representations}
+
+Body motion alone (method 1) estimates translational acceleration by
+differentiating the fitted sensor position twice. Gravity from tilt
+(method 4) avoids differentiating position but omits translational
+acceleration. When does this omission reduce error?
+
+\runinheading{Two sources of accelerometer error.}
+Consider a sensor above the feet on an interval with usable tracks.
+Let $p_\star$ and $R_\star$ denote its true position and orientation.
+Its ideal reading is $a_\star=R_\star^\top(b_\star-g)$, where
+$b_\star=\ddot p_\star$. Assume twice differentiable trajectories
+and write $e=p_s-p_\star$ for the position error of the fitted body.
+Substituting $\ddot p_s=b_\star+\ddot e$ and $b_s^{(4)}=0$ into
+Eq.~\eqref{eq:specific-force} gives
+\begin{align*}
+  a^{(1)}-a_\star
+    &= \underbrace{R_s^\top\ddot e}_{v_1}\\
+    &\quad+ \underbrace{(R_s^\top-R_\star^\top)(b_\star-g)}_{u_1},\\
+  a^{(4)}-a_\star
+    &= \underbrace{-R_\star^\top b_\star}_{v_4}\\
+    &\quad+ \underbrace{\bigl(R_\star^\top-(R_s^{(4)})^\top\bigr)g}_{u_4}.
+\end{align*}
+The terms $v_1$ and $v_4$ arise from position error and omitted translation,
+respectively. The terms $u_1$ and $u_4$ account for orientation error.
+Let $L(z)=\operatorname{RMS}(Fz)$ over all samples and axes, where $F$ is
+a common linear filter applied in the sensor frame, possibly the identity.
+
+\begin{proposition}
+\label{prop:tilt}
+Let $D=L(v_1)$, $B=L(v_4)$ and $U=L(u_1)+L(u_4)$.
+For accelerometer error $E_k=L(a^{(k)}-a_\star)$, gravity from tilt has
+lower error if $D>B+U$. Body motion alone has lower error if $B>D+U$.
+\end{proposition}
+\begin{proof}
+By linearity of $F$ and the reverse triangle inequality for the RMS norm,
+$|E_k-L(v_k)|\leq L(u_k)$ for $k\in\{1,4\}$. Hence
+\[
+  D-B-U \;\leq\; E_1-E_4 \;\leq\; D-B+U .
+\]
+The lower bound is positive in the first case and the upper bound is
+negative in the second.
+\end{proof}
+
+If both orientations are exact, $U=0$, $E_1=D$ and $E_4=B$.
+In this case, tilt is more accurate for a stationary sensor with $D>0$,
+whereas the body model is more accurate for a perfectly recovered
+trajectory with $B>0$. With orientation errors large enough that
+$U>|D-B|$, the bounds allow either ordering.
+
+A position error $e(t)=c\cos(2\pi f t)$ with constant vector $c$ gives
+$\ddot e(t)=-(2\pi f)^2e(t)$. The same frequency dependence holds for
+true motion, so small displacement alone does not justify omitting translation.
+
+\runinheading{How tracked displacement enters the tilt estimate.}
+Suppose the sensor starts directly above a fixed pivot at the feet,
+at height $h_s>0$. A rigid lean by angle $\phi$ in a vertical plane
+gives horizontal displacement $x=h_s\sin\phi$. Along an initially
+horizontal sensor axis in this plane, the gravity component has magnitude
+$G|\sin\phi|=G|x|/h_s$, where $G=\|g\|_2$.
+For this planar example, let $w\in\mathbb R^2$ be the horizontal unit
+direction of lean and assume $\mathbf d_s$ is parallel to $w$.
+Let $d=w^\top\mathbf d_s$ and $\theta=w^\top\boldsymbol\theta_s=\gamma_s d/h_s$.
+Assume $\bar R_s$ is upright. For positive lean toward $w$, the physical
+rotation axis is up crossed with $w$. Equation~\eqref{eq:tilt} uses the
+opposite axis. Write $\sigma=-1$ for that implementation and $\sigma=1$
+for the reversed rotation tested in Appendix~\ref{app:controlled-sway}.
+The angle between the true and estimated gravity vectors is then given
+by the signed difference $\sigma\theta-\phi$ up to sign and full turns.
+Thus
+\[
+  \begin{aligned}
+    \|u_4\|_2
+    &=2G\left|\sin\frac{\sigma\theta-\phi}{2}\right|\\
+    &\leq G|\sigma\theta-\phi|\\
+    &\leq G\left(\frac{|\sigma\gamma_s d-x|}{h_s}+\frac{|\phi|^3}{6}\right).
+  \end{aligned}
+\]
+The last step uses $x/h_s=\sin\phi$ and Taylor's bound
+$|\sin\phi-\phi|\leq|\phi|^3/6$. A sign reversal can therefore produce
+error even when $d=x$ and the gain is one.
+
+\runinheading{Implications for sway.}
+The reverse triangle inequality gives $|L(a^{(k)})-L(a_\star)|\leq E_k$.
+A smaller $E_k$ tightens this bound on RMS amplitude error. It does not
+guarantee higher ICC across participants or better routing decisions.
+We test the choice of displacement source empirically
+(Appendix~\ref{app:sway-calibration}). With the tilt equation fixed
+and $\gamma_s=1$, replacing body-derived displacement with point tracks
+raised mean waveform correlation with measured lumbar acceleration
+from 0.12 to 0.42 after alignment.
+
+\subsection{Discrete state transitions and process noise}
+\label{app:state-transition}
+
+For Mat\'ern length scale $\ell_i$ in seconds,
+$\lambda_i=\sqrt{5}/\ell_i$. For angle $i$, the drift in
+Eq.~\eqref{eq:state-transition} is the companion matrix of
+$(s+\lambda_i)^3$ with continuous process noise entering the
+acceleration equation. Let $W$ be the continuous-time noise intensity
+in the 12-state coordinates. Its acceleration block is
+$(16/3)D\Lambda^5$, and its other blocks are zero. Substituting the
+stationary covariance in Eq.~\eqref{eq:stationary-cov} gives the
+continuous-time covariance balance
+\begin{equation}
+  F P_\infty+P_\infty F^\top+W=0 .
+\end{equation}
+With the stationary initialization, the predicted covariance satisfies
+$P_\infty=AP_\infty A^\top+Q$, which gives the process noise in
+Eq.~\eqref{eq:sway-model}. We evaluate the matrix exponential and
+compute $Q$ with $\Delta t=1/10$\,s for fitting and $1/30$\,s for
+prediction.
+
+\subsection{Camera and IMU observation matrix}
+\label{app:observation-matrix}
+
+Let $\theta_U$ be the upper trunk tilt. The definitions
+$m=w\theta_L+(1-w)\theta_U$ and $d=\theta_L-\theta_U$ give
+$\theta_L=m+(1-w)d$ and $\theta_U=m-wd$. We write the geometry in
+Eq.~\eqref{eq:lumbar-geometry} as row vectors acting on $\mathbf r$,
+\begin{equation}
+  \begin{aligned}
+    \mathbf b_P&=(L_s,L_t,0,0),\quad
+    \mathbf b_m=(0,0,1,0),\\
+    \mathbf b_d&=(-\beta_{\rm k},\beta_{\rm k}-\beta_{\rm h},
+                        \beta_{\rm h},1),\\
+    \mathbf b_L&=\mathbf b_m+(1-w)\mathbf b_d,\quad
+    \mathbf b_U=\mathbf b_m-w\mathbf b_d .
+  \end{aligned}
+  \label{eq:bend-rows}
+\end{equation}
+Thus $p_{\rm pelvis}^*=\mathbf b_P\mathbf r$,
+$d=\mathbf b_d\mathbf r$, and $\theta_L=\mathbf b_L\mathbf r$.
+With fixed segment lengths,
+$\ddot p_L=(\mathbf b_P+h_L\mathbf b_L)\ddot{\mathbf r}$.
+This gives separate contributions from tilt and translation in the
+accelerometer row.
+
+For one view at unit gain, $H$ has eight rows and twelve columns.
+The blocks act on $\mathbf r_k$, $\dot{\mathbf r}_k$ and
+$\ddot{\mathbf r}_k$, respectively. Each $\mathbf 0$ is a four-entry
+zero row. The measured channels and their corresponding rows are
+\begingroup
+  \footnotesize
+  \begin{equation*}
+  \setlength{\arraycolsep}{1.7pt}
+  \thinmuskip=1mu
+  \medmuskip=3mu
+  \thickmuskip=2mu
+  \renewcommand{\arraystretch}{1.35}
+  \mathbf y_k=\left[\begin{array}{@{}c@{}}
+    p_{\rm cam,shin}\\
+    p_{\rm cam,pelvis}\\
+    p_{\rm cam,upper}\\ \hline
+    f_{L,x}\\
+    \omega_{L,y}\\ \hline
+    \omega_{\rm sternum,y}\\
+    \omega_{\rm thigh,y}\\
+    \omega_{\rm shin,y}
+  \end{array}\right],
+  \; H=\left[\begin{array}{@{}ccc@{}}
+    (h_s,0,0,0)&\mathbf 0&\mathbf 0\\
+    (L_s,L_t,0,0)&\mathbf 0&\mathbf 0\\
+    (L_s,L_t,L_{\rm trunk},0)&\mathbf 0&\mathbf 0\\ \hline
+    -g\mathbf b_L&\mathbf 0&\mathbf b_P+h_L\mathbf b_L\\
+    \mathbf 0&\mathbf b_L&\mathbf 0\\ \hline
+    \mathbf 0&\mathbf b_U&\mathbf 0\\
+    \mathbf 0&(0,1,0,0)&\mathbf 0\\
+    \mathbf 0&(1,0,0,0)&\mathbf 0
+  \end{array}\right].
+  \end{equation*}
+\endgroup
+The first three rows form $H_{\rm cam}$ and the next two form $H_L$.
+We use the last three rows only when fitting variant C.
+We remove missing rows and their entries in the diagonal noise
+covariance $R_k$ at each update, with
+$\mathbf v_k\sim\mathcal N(0,R_k)$ after accounting for persistent
+tracking error.
+
+\subsection{Observability of trunk bend}
+\label{app:observability}
+
+Consider the motion state alone, with all three camera rows available
+at regular intervals and gains fixed. Let $A_{\rm cam}$ be the motion
+transition over one camera sampling interval. The observability
+matrix is
+\begin{equation}
+  \mathcal O=
+  \begin{bmatrix}
+    H_{\rm cam}\\ H_{\rm cam}A_{\rm cam}\\ \vdots\\ H_{\rm cam}A_{\rm cam}^{11}
+  \end{bmatrix}.
+  \label{eq:camera-rank}
+\end{equation}
+The angle block for $(\theta_s,\theta_t,m)$ is triangular with
+determinant $h_s L_t L_{\rm trunk}>0$. In the absence of noise we can
+therefore recover these three angles at each observation time. For
+each angle, the unforced response is
+$\exp(-\lambda_i t)(a_i+b_i t+c_i t^2)$. Three distinct sample times
+determine its three coefficients, hence its initial angle, rate and
+acceleration. The remaining three columns of $\mathcal O$ vanish
+because $e$ and its derivatives never enter the camera rows or drive
+the other angles. The rank is therefore nine. Measurement noise can
+still make the observable angles and their derivatives hard to estimate.
+
+From Eq.~\eqref{eq:stationary-cov}, the variance contributions in
+Eq.~\eqref{eq:unseen-bend} use
+\begin{equation}
+  \begin{aligned}
+    \operatorname{Var}(h_L\ddot e-ge)&=\sigma_e^2\left(
+        h_L^2\lambda_e^4+\tfrac23 g h_L\lambda_e^2+g^2\right),\\
+    \operatorname{Var}(\dot e)&=\sigma_e^2\lambda_e^2/3.
+  \end{aligned}
+  \label{eq:bend-prior-variances}
+\end{equation}
+The cross term follows from
+$\operatorname{Cov}(e,\ddot e)=-\sigma_e^2\lambda_e^2/3$.
+
+\subsection{Tracking error and camera scale}
+\label{app:tracking-noise}
+
+For a pair of views $c,c'$, subtracting their observations in
+Eq.~\eqref{eq:camera-ar} cancels the shared motion. We divide the
+difference by $\sqrt{s_c^2+s_{c'}^2}$.
+Under independent view errors, its variance is $\tau_j^2$ and its
+autocorrelation at lag $\ell>0$ is $\alpha_j\rho_j^\ell$. We average
+lag covariances over pairs and trials within each training participant.
+We use the median variance across participants and fit the autocorrelation
+curve by least squares to the median autocorrelations at lags 1-15
+at 10\,Hz. We use the same estimates for single-view recordings.
+At 30\,Hz the persistence per step is the cube root of its fitted
+10\,Hz value. Errors shared by all views cancel with the motion and
+cannot be estimated from these differences.
+
+\subsection{Cross-time uncertainty and frequency response}
+\label{app:posterior}
+
+\runinheading{Band-limited predictions.}
+To compute $\Sigma$ in Eq.~\eqref{eq:band-interval}, we propagate
+cross-time state error covariances backward with $J_k$ for smoothing
+or forward with $(I-K_kH_k)A$ for filtering. We project them through
+the channel row and add its noise variance on the diagonal. We apply
+the same orthonormal type-II discrete cosine transform to predictions
+and references over each matched interval of $N$ samples. We retain
+bins at $30j/(2N)$\,Hz in the chosen band
+and invert the transform. The main band spans 0.1-3.5\,Hz, with the
+1\,Hz bin assigned to the higher of the two subbands.
+
+\runinheading{Expected agreement by frequency.}
+For fixed parameters, let $Z$ be a windowed Fourier coefficient of
+a recorded channel and $\widehat Z$ its smoothed conditional mean
+given the video. The error is orthogonal to the prediction, so
+$\mathbb E[\widehat Z Z^*]=\mathbb E|\widehat Z|^2$. Where both
+powers are positive, the squared coherence predicted by BMIR is therefore
+\begin{equation}
+  \frac{|\mathbb E[\widehat Z Z^*]|^2}
+       {\mathbb E|\widehat Z|^2\,\mathbb E|Z|^2}
+  =1-\frac{\mathbb E|Z-\widehat Z|^2}{\mathbb E|Z|^2}.
+  \label{eq:expected-coherence}
+\end{equation}
+We compute the error and total powers from the posterior and prior
+covariances of the recorded channel. Both use the same band projection
+and 10\,s Hann windows with at least 50\% overlap.
+
+\runinheading{Uncertainty across sensor sites.}
+BMIR estimates the sagittal state, the pair $(a,\phi)$ and segment
+pose from video (Algorithm~\ref{alg:ssm-sites}). It assumes errors
+across these three blocks are independent even though they
+come from the same videos. The extension beyond the lumbar sensor
+was exploratory. We chose the upper pitch proxy and reference frame in
+Table~\ref{tab:ssm-dynamics} after reviewing earlier results.
+The lumbar fit weights bend by $1-w$ in lumbar pitch and by $-w$
+in upper pitch. With median $w=0.866$, a bend error affects upper
+pitch much more strongly and in the opposite direction.
+Table~\ref{tab:bend-check} compares both upper pitch estimates.
+
+\begin{table*}[!tp]
+  \caption{\textbf{Video observations, kinematics and priors for BMIR during sway.}}
+  \label{tab:ssm-dynamics}
+  \centering
+  \small
+  \renewcommand{\arraystretch}{1.06}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}p{.215\linewidth}p{.745\linewidth}@{}}
+    \toprule
+    Quantity & Definition or observation model \\
+    \midrule
+    Reference frame & $U=[\mathbf l\times\mathbf e_z,\mathbf l,\mathbf e_z]$.
+      The horizontal unit vector $\mathbf l$ points from the right thigh to the left thigh.
+      All sway displacements and small rotations use this frame. \\
+    Sagittal block & $\mathbf r=(\theta_s,\theta_t,m,e)^\top$ as in Eq.~\eqref{eq:sway-state}.
+      Reference shin, thigh, lumbar and sternum pitch are $\theta_s,\theta_t,\theta_L,a$.
+      $J_{L,x}\mathbf q=L_s\theta_s+L_t\theta_t+h_L\theta_L$ and
+      $J_{{\rm sternum},x}\mathbf q=L_s\theta_s+L_t\theta_t+L_{\rm trunk}[w\theta_L+(1-w)a]$.
+      The lumbar force and pitch rows reduce exactly to Eq.~\eqref{eq:lumbar-rows}. \\
+    Sway and roll & Fit $a$ and $\phi$ jointly and retain both in $\mathbf q$.
+      $h_s$ is mean site height above the ankles in this row.
+      $\Delta_{ij}$ takes the difference between two linearly interpolated endpoints.
+      The two image components have working variance
+      $(0.12/\rho)^2+0.10^2\|d_{vs,ij}\|^2$ in m$^2$ for scale $\rho$ in pixels/m.
+      Omit missing increments. \\
+    Video rotations & For a GVHMR rotation $D_s$, let
+      $\mathbf u_s=\operatorname{rotvec}(U^\top D_s\Pi(\bar D_s)^\top U)$,
+      centered over the trial. $\Pi$ projects onto $\mathrm{SO}(3)$ by polar decomposition.
+      The video roll reference $\phi_0$ is the centered negative lateral angle of
+      the ankle-midpoint to sternum vector from vertical. \\
+    Eight roll and yaw terms & For the reference shin and thigh and the two trunk segments,
+      observe $(u_{s,x}-\phi_0,u_{s,z})$. In $B_s\mathbf q$, add $\phi$ to the
+      smoothed roll residual. Retain each segment's own yaw. \\
+    Eleven rotation triples & Observe $\mathbf u_s-\mathbf u_{\rm parent}$.
+      Opposite thigh and shin use their reference-side counterparts. Head and upper arms use
+      sternum, wrists use upper arms, hands use wrists. Add each posterior offset to
+      its parent's rotation. Both feet use $\mathbf u_s$ directly. \\
+    Joint and sensor offsets & Propagate from the reference ankle through knee and pelvis,
+      down the opposite leg and up the trunk. The reference leg uses the sagittal lengths
+      and mean AP joint offsets. Place shin and thigh sensors at $0.38 L_s$ and $0.52 L_t$
+      above their distal joints. Split the trunk span at $wL_{\rm trunk}$.
+      Use mean 3D levers at the neck, arms and feet. \\
+    Added priors & Independent Mat\'ern $5/2$ states at 30\,Hz with
+      $\lambda=5\,{\rm s}^{-1}$ and $\sigma=0.007$\,rad.
+      The pose observation SD is $0.12$\,rad. For $P^\ast_{kj}$ in Eq.~\eqref{eq:site-imu},
+      combine the sagittal smoother covariance with the corresponding blocks of the
+      inverse posterior precisions for $(a,\phi)$ and pose. \\
+    Other sway windows & For six evaluation and ten development clips without a sagittal fit, use
+      video pitch for left shin, left thigh, mean trunk and lower minus upper trunk.
+      Retain the angular prior and set sternum pitch to $m-wd$, $w=1/2$ and $\beta_{\rm h}=\beta_{\rm k}=0$. \\
+    \bottomrule
+  \end{tabular*}
+\end{table*}
+
+\begin{figure*}[tp]
+  \centering
+  \includegraphics[width=.97\linewidth]{figures/bayes_uncertainty.png}
+  \caption{\textbf{BMIR uncertainty and measured error during sway.}
+    For each trial the blue point uses the square root of the mean posterior motion variance
+    over time and the three axes after 0.1-3.5\,Hz projection. The orange point uses the corresponding
+    three-axis RMSE against the worn IMU. Points show medians over participants on logarithmic axes.
+    Motion uncertainty excludes observation noise. The large separation at the feet and arms
+    cautions against interpreting these estimates as calibrated prediction intervals.}
+  \label{fig:motion-uncertainty}
+\end{figure*}
+
+\begin{algorithm}[!t]
+  \caption{BMIR during moving tasks with a translating pelvis and rotating links}
+  \label{alg:bayes-moving}
+  \footnotesize
+  \begin{algorithmic}[1]
+    \Require Video joint positions, segment rotations $D_s$, site
+      positions $b_s$ and valid track increments $d_{vs,ij}$
+    \Ensure Six virtual IMU channels per site
+    \State Use Eqs.~\eqref{eq:state-transition}--\eqref{eq:sway-model}
+      for each centered entry of $D_s$. Set $(\lambda,\sigma)=(3,0.35)$
+      and observation SD $0.025$. Restore the mean to obtain $M_s$.
+    \State Set $M_s=R_s S_s$, $R_s=\Pi(M_s)$ with symmetric $S_s$.
+      Differentiate this decomposition twice using the posterior
+      derivatives of $M_s$. For each link, use world angular velocity
+      $\boldsymbol\Omega_s$ and acceleration $\boldsymbol\alpha_s$.
+    \Statex $\displaystyle\quad
+      [\boldsymbol\Omega_s]_\times=\dot R_s R_s^\top,\qquad
+      [\boldsymbol\alpha_s]_\times=\ddot R_sR_s^\top+\dot R_s\dot R_s^\top.$
+    \State Estimate each link offset $\ell$ by averaging the video lever
+      in the segment frame. Starting at the pelvis, accumulate the
+      following terms to obtain relative site position $c_s$ and acceleration $a_s$.
+    \Statex $\displaystyle\quad r=R_s\ell,\qquad
+      \delta a=\boldsymbol\alpha_s\times r+
+      \boldsymbol\Omega_s\times(\boldsymbol\Omega_s\times r).$
+    \State Condition on these rotations. Smooth pelvic translation $p$
+      about the line joining its endpoints. Use $(\lambda,\sigma)=(2,0.30)$,
+      position SD $0.006$\,m and per-axis track variance $\nu^2$.
+    \Statex $\displaystyle\quad d_{vs,ij}=P_v\Delta_{ij}(p+c_s)+\epsilon_{vs,ij},
+      \qquad z=P_v\Delta_{ij} b_s.$
+    \Statex $\displaystyle\quad
+      \nu^2=(3/\rho)^2+0.12^2\|z\|^2+0.35^2\|d_{vs,ij}-z\|^2.$
+    \State Evaluate the following signals at 30\,Hz and interpolate
+      them to the paired IMU timestamps.
+    \Statex $\displaystyle\quad \widehat f_s=R_s^\top(\ddot p+a_s+\mathbf g_+),
+      \qquad\widehat\omega_s=R_s^\top\boldsymbol\Omega_s.$
+  \end{algorithmic}
+\end{algorithm}
+
+\section{Virtual IMU Evaluation Across Five Mobility Tasks}
+\label{app:extra}
+
+\subsection{Evaluation protocol}
+\label{app:baseline-protocol}
+Appendix~\ref{app:dataset} describes the participants and recordings.
+
+\runinheading{Metrics.}
+We extract the same gait and balance features from measured and virtual
+IMUs, covering gait pace, variability and symmetry, sway magnitude and
+dynamics, turn kinematics, chair rise duration and trunk inclination,
+Timed Up and Go phase durations, and limb and trunk coordination
+(Appendix~\ref{app:features}). We average features over matched clips
+per participant and task and assess absolute agreement with the intraclass
+correlation coefficient ICC(A,1). We compute paired 95\% confidence
+intervals from 2,000 participant bootstrap resamples. Waveform comparisons
+use the ridge-aligned training loss and three-axis root-mean-square error
+(RMSE). For RMSE, we filter signals to 0.1-6\,Hz and preserve amplitude
+by aligning each clip half with a proper rotation fitted on the other half.
+
+\runinheading{Baselines and implementation.}
+Our body-only baseline pairs GVHMR with
+WIMUSim~\cite{shen2024gvhmr,oishi2025wimusim}.
+We compare individual reconstructions, noise-weighted fusion, and selection
+by task, motion threshold, or predicted loss (Table~\ref{tab:selection},
+Appendix~\ref{app:selection}). The fusion baseline weights the video-derived
+body-motion and point-track estimates by tracking uncertainty. A separate
+sway experiment compares our
+default tracker, AllTracker, with CoTracker3 and Lucas-Kanade using the same
+RTMW-L landmarks~\cite{lucas1981registration,jiang2024rtmw}
+(Appendix~\ref{app:trackers}).
+
+\runinheading{Development and evaluation.}
+We set frequency bands, reconstruction thresholds (including the 75\%
+tilt coverage rule), and sensor gains using only the five development
+participants. Recovering walking and Timed Up and Go recordings for one
+initially excluded participant brought the evaluation group to 35. For
+each held-out participant, we fit the router and movement thresholds on
+the other 34, using five-fold cross-validation within those 34 to select
+the router's model family.
+
+\subsection{Agreement with measured IMUs}
+\label{app:baseline-agreement}
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig_atlas_A_body_alone.pdf}
+  \caption{\textbf{Agreement between gait and balance measures from the
+  3D body model alone and from measured IMUs.}
+  Each dot shows the ICC(A,1) for one feature across participants.
+  Black bars mark medians for cells with at least three features.
+  Grey bands indicate ICCs of 0.75 or higher. Negative ICCs are grouped under $<0$.}
+  \label{fig:icc-body}
+\end{figure*}
+
+\begin{table*}[!t]
+  \caption{\textbf{Virtual IMU accuracy by reconstruction method.}
+  Mean normalized waveform error across four moving tasks and median
+  ICC(A,1) across 67 sway magnitude measures.}
+  \label{tab:selection}
+  \centering
+  \small
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lcccc@{}}
+    \toprule
+    & \multicolumn{2}{c}{Error during moving tasks $\downarrow$}
+    & \multicolumn{2}{c@{}}{Sway magnitude ICC $\uparrow$} \\
+    \cmidrule(lr){2-3}\cmidrule(l){4-5}
+    Method & Accelerometer & Gyroscope & Eyes open & Eyes closed \\
+    \midrule
+    3D body motion alone                  & \mainresult{0.854} & \mainresult{0.593} & 0.24 & 0.36 \\
+    Body motion corrected by point tracks & 0.989 & 0.774 & 0.16 & 0.34 \\
+    Point tracks with a fixed reference pose & 1.107 & 1.167 & 0.10 & 0.32 \\
+    Gravity from tracked tilt             & 1.038 & 0.972 & \mainresult{0.49} & \mainresult{0.65} \\
+    \midrule
+    Noise-weighted fusion                 & 0.907 & 0.689 & 0.26 & 0.46 \\
+    Task-based selection                  & 0.854 & 0.593 & 0.49 & 0.65 \\
+    Motion-threshold selection            & 0.854 & 0.593 & 0.52 & 0.53 \\
+    Learned router                        & 0.854 & 0.593 & \mainresult{0.52} & \mainresult{0.53} \\
+    \midrule
+    BMIR & 0.807 & 0.634 & 0.64 & 0.54 \\
+    \bottomrule
+  \end{tabular*}
+\end{table*}
+
+\begin{table*}[!t]
+  \caption{\textbf{Effect of amplitude calibration on agreement with worn IMUs.}
+  Median ICC summarizes sway magnitude by eye condition. Lumbar acceleration
+  correlations and amplitude errors combine both conditions. BMIR uses no added gain.}
+  \label{tab:sway-calibration}
+  \centering
+  \small
+  \setlength{\tabcolsep}{2pt}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrrr@{}}
+    \toprule
+    & \multicolumn{2}{c}{Eyes open ICC} & \multicolumn{2}{c}{Eyes closed ICC}
+    & \multicolumn{2}{c}{Lumbar $r$} & \multicolumn{2}{c@{}}{Amplitude error} \\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(l){8-9}
+    Reconstruction & Before & After & Before & After & Before & After & Before & After \\
+    \midrule
+    Body motion (1)          & 0.24 & 0.29 & 0.36 & 0.38 & 0.08 & 0.08 & 62.1\% & 48.4\% \\
+    Fixed-pose tracks (3)    & 0.10 & 0.10 & 0.32 & 0.34 & 0.19 & 0.19 & 56.1\% & 55.0\% \\
+    Tilt from body motion    & 0.05 & 0.33 & 0.03 & 0.26 & 0.12 & 0.12 & 78.4\% & 43.8\% \\
+    Tilt from tracks (4)     & 0.43 & 0.49 & \mainresult{0.40} & \mainresult{0.65} & 0.42 & 0.42 & \mainresult{51.8\%} & \mainresult{30.6\%} \\
+    \midrule
+    Learned router           & --- & 0.52 & --- & 0.53 & --- & 0.42 & --- & 30.6\% \\
+    BMIR & 0.64 & --- & 0.54 & --- & 0.38 & --- & 46.8\% & --- \\
+    \bottomrule
+  \end{tabular*}
+\end{table*}
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig_atlas_B_router_change.pdf}
+  \caption{\textbf{Change in ICC with routing during sway.} Each point represents one measure,
+  with negative ICCs set to zero before subtraction. Blue and red indicate increases and
+  decreases of at least 0.05 with paired 95\% bootstrap intervals excluding zero.}
+  \label{fig:icc-routing}
+\end{figure*}
+
+\begin{table*}[!t]
+  \caption{\textbf{Agreement with worn IMUs on five lumbar sway measures.}
+  ICC(A,1) uses participant means from matched clips. Body uses 3D motion and
+  Tilt uses calibrated point tracks.}
+  \label{tab:lumbar-sway}
+  \centering
+  \small
+  \setlength{\tabcolsep}{2pt}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrrr@{}}
+    \toprule
+    & \multicolumn{4}{c}{Eyes open} & \multicolumn{4}{c@{}}{Eyes closed} \\
+    \cmidrule(lr){2-5}\cmidrule(l){6-9}
+    Measure & Body & Tilt & Router & BMIR & Body & Tilt & Router & BMIR \\
+    \midrule
+    AP RMS acceleration & $0.247$ & $0.675$ & $0.671$ & $0.591$ & $0.349$ & $0.794$ & $0.642$ & $0.504$ \\
+    ML RMS acceleration & $0.208$ & $0.467$ & $0.462$ & $0.616$ & $0.356$ & $0.542$ & $0.519$ & $0.687$ \\
+    Jerk cost & $0.054$ & $0.542$ & $0.562$ & $0.451$ & $0.097$ & $0.115$ & $0.440$ & $0.114$ \\
+    Sway area & $0.319$ & $0.557$ & $0.516$ & $0.744$ & $0.571$ & $0.825$ & $0.351$ & $0.641$ \\
+    Mean frequency & $-0.004$ & $0.088$ & $0.089$ & $0.451$ & $-0.069$ & $0.103$ & $0.102$ & $0.665$ \\
+    \bottomrule
+  \end{tabular*}
+\end{table*}
+
+\runinheading{Gait and balance measures by task.}
+Figure~\ref{fig:icc-body} compares the 3D body model with measured IMUs
+across 1,164 features (Table~\ref{tab:feature-categories}).
+
+Timing measures had the highest median ICC for walking, chair rises, and
+the Timed Up and Go (TUG). The ICC was 0.98 for walking cadence and 0.86
+for the duration of the $180^\circ$ turn in the TUG. For the $360^\circ$
+turn, the highest median ICC was for speed and range of motion (0.72).
+
+Agreement was lower for sway measures. The median ICC for sway magnitude
+was 0.24 with eyes open and 0.36 with eyes closed. For sway frequency and
+shape, the median ICC was close to zero in both conditions (0.01 with
+eyes open and $-0.02$ with eyes closed).
+
+\runinheading{When do point tracks improve agreement?}
+During quiet sway, we used AllTracker to follow small movements of
+the trunk. We estimated tilt from these displacements and projected
+gravity onto the sensor axes. Compared with body motion alone, this
+raised the median ICC for sway magnitude from 0.24 to 0.49 with eyes
+open and from 0.36 to 0.65 with eyes closed (Table~\ref{tab:selection}).
+
+Using the tracks to correct or replace the body model's position estimates
+still required differentiating position twice. Both approaches gave lower
+median ICCs for sway magnitude than body motion alone. During moving tasks,
+the body model alone gave the lowest signal errors of the four methods.
+
+Because 65 of the 67 sway magnitude measures use the same
+lumbar sensor, their ICCs are dependent and the median largely reflects
+one site. With eyes closed, tilt gave ICCs of 0.79 for
+anterior-posterior RMS acceleration and 0.54 for medial-lateral RMS
+acceleration, but only 0.10 for mean frequency
+(Table~\ref{tab:lumbar-sway}, Fig.~\ref{fig:sway-bland-altman}).
+
+\runinheading{Point tracks and amplitude calibration.}
+With the tilt model held fixed, replacing displacement from the 3D body
+model with AllTracker trajectories raised the mean correlation with
+measured lumbar acceleration from 0.12 to 0.42 after alignment
+(Table~\ref{tab:sway-calibration}). Calibration left these correlations
+unchanged. It reduced amplitude error from 51.8\% to 30.6\% for tracked
+tilt (method 4) and from 56.1\% to 55.0\% for fixed-pose tracks (method 3).
+For tracked tilt, median ICC with eyes closed rose from 0.40 to 0.65.
+
+\runinheading{Choosing among reconstructions.}
+During sway, the router selected tracked tilt for lumbar acceleration,
+but its gyroscope choices changed the intervals used to measure sway
+(Appendix~\ref{app:sway-calibration}). Selecting each signal separately
+gave no clear gain in agreement on sway magnitude over using tracked tilt
+alone. Median ICCs were 0.52 versus 0.49 with eyes open and 0.53 versus
+0.65 with eyes closed. Both paired 95\% intervals for the differences
+included zero. A movement threshold matched the router's median ICC and
+accelerometer error in both conditions and gave nearly identical gyroscope
+errors.
+
+Compared with body motion alone, routing met the improvement criteria in
+Fig.~\ref{fig:icc-routing} for 40 of 67 sway magnitude measures with eyes
+open and 23 with eyes closed. Median changes across all 67 were $+0.26$ and $+0.19$,
+versus $-0.17$ and $-0.06$ for limb and trunk coordination.
+
+\runinheading{Signal reconstruction by task.}
+Routing selected body motion in over 99\% of decisions for each moving
+task and signal type (Fig.~\ref{fig:router-choices}), barely changing RMSE.
+During sway, median accelerometer RMSE fell from 0.062 to 0.044\,m/s$^2$
+with eyes open and from 0.072 to 0.055\,m/s$^2$ with eyes closed.
+Gyroscope RMSE fell from 0.96 to 0.75$^\circ$/s and from 1.10 to
+0.94$^\circ$/s, respectively.
+
+\runinheading{Limitations of the baseline reconstructions.}
+Agreement remained poor for sway frequency, gait variability and symmetry,
+and fell for some measures of limb and trunk coordination. We did not
+evaluate movement impairments separately. After linear alignment,
+the lowest eyes-closed accelerometer loss was 0.927 among the
+baseline methods and 0.885 for BMIR, compared with 1 for a zero
+signal (Table~\ref{tab:selection-full}).
+For sway gyroscopes, the router improved on body motion alone but still
+had higher loss than a zero signal in both conditions.
+
+\subsection{Lumbar displacement spectra}
+\label{app:lumbar-spectrum}
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=.62\linewidth]{figures/lumbar_spectrum.pdf}
+  \caption{\textbf{Horizontal lumbar displacement spectra during sway.}
+  Curves show the median across participants and bands show pointwise 95\%
+  bootstrap intervals. The track estimates use the projections and frequency
+  bands of their respective reconstructions (Appendix~\ref{app:reconstruction-details}).}
+  \label{fig:lumbar-spectrum}
+\end{figure*}
+
+We estimated spectra from the horizontal video trajectories. For the
+wearable, we expressed specific force in global coordinates, summed the two
+horizontal power spectra and divided by $(2\pi f)^4$ to estimate
+displacement power at $f>0$. Orientation errors can leak gravity into
+the horizontal axes, and this division amplifies the resulting error at
+low frequencies. We used linearly detrended 10\,s Hann segments with 50\%
+overlap over the longest shared sway interval and averaged spectra within participant.
+
+In the 0.2-0.5\,Hz band, the median ratio of video to wearable power was
+9\% for the body model, 25\% for fixed-pose tracks and 49\% for the tracks
+used to estimate tilt. In the 1-2\,Hz band, where jitter can add power,
+the body model yielded 142\% of the wearable estimate (95\% CI $[85\%, 171\%]$).
+
+\subsection{Correlation across participants}
+Pearson's $r$ asks whether participants with higher measured IMU values also
+have higher virtual IMU values. A systematic offset or a positive rescaling
+of a measure leaves $r$ unchanged. For example, with eyes open, the median
+$r$ for sway magnitude from body motion alone is 0.49, while median ICC is
+0.24 (Figs.~\ref{fig:pearson-body} and~\ref{fig:icc-body}).
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig_pearson_A_body_alone.pdf}
+  \caption{\textbf{Correlation between body motion alone and measured IMUs.}
+  Each dot shows Pearson's $r$ for one feature across participants. Filled
+  dots indicate evidence of a positive correlation (one-sided test,
+  Benjamini-Hochberg $q<0.05$ across 1,164 features). Open dots show the
+  remaining features. Black bars mark medians for cells with at least three
+  features. The grey band marks $r\geq 0.70$, and the $<0$ bin contains
+  all negative correlations.}
+  \label{fig:pearson-body}
+\end{figure*}
+
+Routing helps capture differences between participants in sway frequency
+and shape (Fig.~\ref{fig:pearson-routing}). The median change in $r$ is
+$+0.17$ with eyes open and $+0.18$ with eyes closed. The median change
+in ICC is only $+0.02$ in both conditions. For these measures, the
+stronger correlation translates into little gain in absolute agreement.
+
+\begin{figure*}[tp]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig_pearson_B_router_change.pdf}
+  \caption{\textbf{Change in correlation with measured IMUs during sway.}
+  Each dot shows the router's $r$ minus that of body motion alone for one
+  feature, treating negative correlations as zero before subtraction. Blue
+  and red mark gains and losses of at least 0.05 whose paired 95\% bootstrap
+  interval excludes zero (2,000 participant resamples, no adjustment for
+  multiple comparisons). Other features are grey. Black bars mark medians
+  for cells with at least three features. None of the 608 moving-task
+  features meets this criterion for a gain or loss.}
+  \label{fig:pearson-routing}
+\end{figure*}
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/bayes_features.png}
+  \caption{\textbf{Agreement across participants on shared clips.} Each point is the median over measures in the indicated family with at least ten paired participants. Body, Router and BMIR use the same clips for each measure. The left panel measures absolute agreement and the right panel measures linear association.}
+  \label{fig:ssm-features}
+\end{figure*}
+
+\subsection{Router choices by task and amount of movement}
+\label{app:choices}
+
+We summarize the same per-signal router used in the RMSE and ICC analyses
+over 1,000 clips from 35 held-out participants (Fig.~\ref{fig:router-choices}).
+Of these, 999 met the 2.5\,s minimum for waveform scoring.
+During sway, gravity from tilt accounts for 87\% of accelerometer choices
+and 77\% of gyroscope choices in both eye conditions, to the nearest
+percent. For scored cases with less than 1\,mm of body-model movement, the
+router always switches away from body motion alone. The switch lowers the
+ridge-aligned waveform loss in 72\% of those cases.
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig4_router_choices_split.pdf}
+  \caption{\textbf{Router choices by task and sensor movement.}
+  Each decision is for one signal type at one sensor site in one clip.
+  The left panels show the share assigned to each reconstruction by task.
+  The right panels group cases with measured IMU scores by sensor
+  movement, the root-mean-square displacement of the sensor site on the
+  3D body in the 0.1-4\,Hz band. The horizontal lines span the bins
+  containing the middle 95\% of each task group's movements. The upper
+  bars show the share of all cases in each bin. The lower bars show
+  whether switching reduced error relative to body motion alone, or
+  whether another candidate would have done better when the router kept
+  the body model. Error is the ridge-aligned loss in
+  Eq.~\eqref{eq:router-target}.}
+  \label{fig:router-choices}
+\end{figure*}
+
+\subsection{Point tracker comparison during sway}
+\label{app:trackers}
+We tested all three point trackers on the same eyes-closed sway recordings
+from 32 participants in the original evaluation group. We used the same
+landmarks and calibrated the tilt gain separately for each tracker. For horizontal
+acceleration RMS at the lower back, ICC was 0.783 with AllTracker, 0.792
+with CoTracker3 and 0.776 with Lucas-Kanade. Both paired 95\% intervals
+for the differences from Lucas-Kanade included zero. These values describe
+one sway measure. Table~\ref{tab:selection} summarizes 67 measures.
+
+\subsection{Ablation of reconstruction and routing strategies}
+\label{app:selection}
+
+We asked whether the four reconstruction methods complement each other
+across moving tasks and sway. We then tested whether expected-loss
+routing improves on using a single method or choosing a method by task
+or movement magnitude (Table~\ref{tab:selection-full}).
+
+\runinheading{Experimental setup.}
+We applied each of the four reconstruction methods in
+Section~\ref{sec:reconstructions} independently to every task.
+
+\begin{itemize}[leftmargin=1.5em,itemsep=3pt,topsep=3pt,parsep=0pt]
+  \item \textbf{Body motion alone.} GVHMR estimates how the body moves
+  in 3D. WIMUSim simulates the readings of sensors attached to the body
+  segments without using point tracks.
+  \item \textbf{Correcting body motion with point tracks.} We compare the
+  projected motion of each sensor with the motion of nearby points in the
+  image. We use the difference to correct the sensor's estimated position
+  and the relative motion of neighboring sites to correct its orientation.
+  \item \textbf{Estimating motion from point tracks with a fixed reference pose.}
+  The 3D body model sets each sensor's reference position and orientation
+  once per clip. The point tracks then determine how the sensor moves
+  relative to that pose.
+  \item \textbf{Gravity from tilt.} We estimate tilt from the horizontal
+  displacement of tracked points and set translational acceleration to zero.
+  The projection of gravity onto the sensor axes gives the accelerometer
+  signal. Changes in orientation give the gyroscope signal.
+\end{itemize}
+
+We then compared five ways to combine the motion estimates or choose among
+the reconstructions. In the expanded evaluation, we held out one of the
+35 participants at a time and used the other 34 to fit and select the
+routing models.
+
+\begin{itemize}[leftmargin=1.5em,itemsep=3pt,topsep=3pt,parsep=0pt]
+  \item \textbf{Noise-weighted fusion.} We combine 3D body motion and
+  point tracks in each frequency band. The noisier the tracks, the more
+  we rely on the body model.
+  \item \textbf{Task-based selection.} We use gravity from tilt during
+  sway and body motion alone during walking, turning, chair
+  rises and the Timed Up and Go.
+  \item \textbf{Motion-threshold selection.} We use only the amount of
+  movement at each sensor site on the 3D body. For each signal type, we
+  learn the movement threshold above which body motion alone is expected
+  to give a lower error than each method that uses point tracks.
+  \item \textbf{Best task-specific candidate.} For each task and signal type,
+  we choose the reconstruction with the lowest mean error across training
+  participants. We make separate choices for sway with eyes open and with
+  eyes closed. Each choice applies to all sensor sites.
+  \item \textbf{Learned router.} Expected-loss routing
+  (Appendix~\ref{app:router}) selects the reconstruction with the
+  lowest predicted error for each sensor, clip and signal type.
+  Appendix~\ref{app:router} describes the model selection.
+\end{itemize}
+
+\textbf{Oracle selection} uses the held-out participant's measured IMU signal to
+choose the reconstruction with the lowest observed error for each sensor,
+clip and signal type. This gives a lower bound on waveform error among
+the four reconstructions. We omit the oracle ICC because the oracle
+optimizes waveform error and places no bound on agreement across people.
+
+\runinheading{Evaluation metrics.}
+We scored each three-axis signal using the ridge-aligned loss $L_k$ in
+Eq.~\eqref{eq:router-target}. A zero residual after the fit scores 0.
+Predicting zero throughout the clip scores 1.
+
+We averaged errors across sensors and clips within each participant and
+task, then across participants. The four moving tasks received
+equal weight. For each of the 67 sway magnitude measures, we averaged
+matched clips for each participant and computed ICC(A,1) across the
+33-34 participants with paired values. We report the median of these
+ICCs separately for sway with eyes open and with eyes closed.
+
+\begin{table*}[!t]
+  \caption{\textbf{Waveform error and agreement on sway magnitude.}
+  Acc and Gyro show normalized errors after ridge alignment.
+  Median ICC(A,1) summarizes 67 measures with eyes open (EO) or closed (EC).}
+  \label{tab:selection-full}
+  \centering
+  \small
+  \setlength{\tabcolsep}{2pt}
+  \renewcommand{\arraystretch}{1.06}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}l*{6}{c}*{2}{>{\centering\arraybackslash}p{36pt}}@{}}
+    \toprule
+    & \multicolumn{2}{c}{Moving tasks} & \multicolumn{2}{c}{Eyes open}
+    & \multicolumn{2}{c}{Eyes closed} & \multicolumn{2}{c@{}}{Sway magnitude ICC $\uparrow$} \\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(l){8-9}
+    Method & Acc $\downarrow$ & Gyro $\downarrow$ & Acc $\downarrow$ & Gyro $\downarrow$
+    & Acc $\downarrow$ & Gyro $\downarrow$ & EO & EC \\
+    \midrule
+    \multicolumn{9}{@{}l}{\textbf{A. Fixed reconstruction candidates}} \\
+    3D body motion alone         & \mainresult{0.854} & \mainresult{0.593} & 1.080 & 1.039 & 1.066 & 1.064 & 0.24 & 0.36 \\
+    \begin{tabular}{@{}l@{}}Body motion corrected\\by point tracks\end{tabular}
+                                & 0.989 & 0.774 & 1.079 & 1.043 & 1.073 & 1.058 & 0.16 & 0.34 \\
+    \begin{tabular}{@{}l@{}}Motion from point tracks\\with a fixed reference pose\end{tabular}
+                                & 1.107 & 1.167 & 1.034 & 1.020 & 1.023 & 1.038 & 0.10 & 0.32 \\
+    Gravity from tracked tilt   & 1.038 & 0.972 & 0.962 & 1.023 & 0.936 & 1.008 & 0.49 & 0.65 \\
+    \addlinespace[3pt]
+    \multicolumn{9}{@{}l}{\textbf{B. Fusion and selection strategies}} \\
+    Noise-weighted fusion        & 0.907 & 0.689 & 1.075 & 1.044 & 1.072 & 1.052 & 0.26 & 0.46 \\
+    Task-based selection         & 0.854 & 0.593 & 0.962 & 1.023 & \mainresult{0.936} & 1.008 & 0.49 & \mainresult{0.65} \\
+    Motion-threshold selection   & 0.854 & 0.593 & 0.954 & 1.020 & 0.927 & 1.000 & 0.52 & 0.53 \\
+    Best task-specific candidate & 0.854 & 0.593 & 0.962 & 1.043 & 0.936 & 1.008 & 0.46 & 0.65 \\
+    Learned router               & 0.854 & 0.593 & 0.954 & 1.022 & \mainresult{0.927} & 1.002 & 0.52 & \mainresult{0.53} \\
+    \addlinespace[3pt]
+    \multicolumn{9}{@{}l}{\textbf{C. Proposed state-space model}} \\
+    BMIR & 0.807 & 0.634 & 0.955 & 1.016 & 0.885 & 0.994 & 0.64 & 0.54 \\
+    \addlinespace[3pt]
+    \multicolumn{9}{@{}l}{\textbf{D. Theoretical reference for candidate selection}} \\
+    Oracle selection             & 0.743 & 0.540 & 0.856 & 0.941 & 0.825 & 0.929 & N/A & N/A \\
+    \bottomrule
+  \end{tabular*}
+\end{table*}
+
+\runinheading{Complementarity of the reconstruction methods.}
+Body motion alone gave the lowest accelerometer and gyroscope errors
+among the four fixed methods during moving tasks. During sway,
+gravity from tilt gave the lowest accelerometer error with both eyes open
+and eyes closed. It also gave the lowest gyroscope error with eyes closed.
+With eyes open, estimating motion from point tracks with a fixed reference pose
+gave a slightly lower gyroscope error (1.020 versus 1.023).
+
+Agreement on sway magnitude depended on how we used the point tracks. Compared with
+body motion alone, gravity from tilt raised median ICC from 0.24 to 0.49
+with eyes open and from 0.36 to 0.65 with eyes closed. Correcting body
+motion with point tracks and estimating motion from point tracks with a fixed
+reference pose both gave lower median ICCs than body motion alone.
+
+\runinheading{Effectiveness of expected-loss routing.}
+During moving tasks, the learned router and body motion alone gave nearly
+identical errors. During sway, the router reduced normalized
+error by less than 0.01 for each signal compared with task-based selection.
+Motion-threshold selection gave the same accelerometer errors and nearly
+the same gyroscope errors as the learned router. Cross-validation selected
+the motion-threshold rule in all 35 accelerometer folds and 30 of 35
+gyroscope folds. In this dataset, the amount of movement at the sensor
+site was usually enough to make the choice. The oracle achieved lower
+errors in all six comparisons. For example, choosing the best reconstruction
+for each accelerometer signal during moving tasks would reduce the error
+from 0.854 to 0.743.
+
+\runinheading{Waveform reconstruction and agreement on sway magnitude.}
+The router learns to minimize waveform error within a clip. The ICC
+measures how closely the virtual and measured IMUs agree on the amount of
+sway across participants.
+With eyes closed, the learned router gave a slightly lower accelerometer
+error than task-based selection (0.927 versus 0.936), yet its median ICC
+for sway magnitude was lower (0.53 versus 0.65). With eyes open, median
+ICC was 0.52 for the router and 0.49 for task-based selection.
+We estimated the difference in median ICC (learned router minus task-based
+selection) using 2,000 paired participant bootstrap resamples. The 95\%
+confidence intervals were $[-0.039, 0.039]$ with eyes open and
+$[-0.182, 0.001]$ with eyes closed. Both included zero. The small reduction
+in waveform error therefore gave no clear improvement in agreement on
+sway magnitude.
+
+\subsection{Point tracks and amplitude calibration during sway}
+\label{app:sway-calibration}
+
+We applied the same tilt model to AllTracker trajectories and to the body
+model's horizontal displacement filtered to 0.1-2\,Hz, using the same
+sensor heights and time intervals. We calibrated both tilt estimates,
+body motion alone, and fixed-pose tracks (Table~\ref{tab:sway-calibration}).
+
+For each sensor site and reconstruction, we divided measured by estimated
+RMS acceleration in the 0.1-1\,Hz band on the longest shared interval of
+at least 4\,s in each development trial. The gain was the median of the
+participant medians, bounded below by 0.15 and used in both eye conditions.
+For body motion alone and fixed-pose tracks, we scaled acceleration about
+each axis's mean. In the tilt model, we scaled the angle before projecting
+gravity. Lumbar gains were 0.82 for body motion alone, 1.08 for fixed-pose
+tracks, 1.95 for tilt from tracks and 3.37 for tilt from body motion.
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=.94\linewidth]{figures/sway_direction.pdf}
+  \caption{\textbf{Lumbar displacement and specific force at 20\,mm and 0.5\,Hz.}
+  Both panels show the lateral component along the anatomical left axis
+  after subtracting its mean. The fitted amplitude was 13.4\,mm for the
+  body model and 20.9\,mm for fixed-pose tracks. Both tilt rotations use
+  the same tracked displacement.}
+  \label{fig:sway-direction}
+\end{figure*}
+
+\begin{table*}[!t]
+  \caption{\textbf{Median RMSE for lumbar signals during sinusoidal lateral sway.}
+  We removed the mean error on each axis only for dynamic force,
+  gravity and translation.}
+  \label{tab:controlled-force}
+  \centering
+  \small
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+    \toprule
+    & \multicolumn{4}{c}{Accelerometer (m/s$^2$)} & Gyroscope \\
+    \cmidrule(lr){2-5}
+    Method & Full force & Dynamic force & Gravity & Translation & ($^\circ$/s) \\
+    \midrule
+    Body motion (1)       & 0.624 & 0.062 & 0.018 & 0.055 & 0.62 \\
+    Fixed-pose tracks (3) & 0.621 & 0.042 & 0.013 & 0.027 & 0.49 \\
+    Tracked tilt (4)      & 0.631 & \mainresult{0.094} & 0.044 & 0.028 & 1.16 \\
+    Reversed tilt         & 0.628 & \mainresult{0.035} & 0.014 & 0.028 & 0.26 \\
+    \bottomrule
+  \end{tabular*}
+\end{table*}
+
+\runinheading{Lumbar acceleration.}
+We filtered acceleration to 0.1-6\,Hz and aligned each half of the
+estimate to the measured axes using a rotation fitted on the opposite
+half. We computed Pearson's $r$ across time and axes. Amplitude error
+was the mean absolute difference in RMS acceleration as a percentage of
+mean measured RMS. We averaged trials by participant and eye condition,
+then gave each of those averages equal weight. We used paired participant
+bootstrap intervals for method differences.
+
+At unit gain, tilt from tracks raised mean $r$ from 0.12 to 0.42 compared
+with tilt from body motion (95\% CI for the difference $[0.22, 0.38]$).
+After calibration, using tracks raised the median sway magnitude ICC by
+0.15 with eyes open (95\% CI $[0.03, 0.41]$) and 0.39 with eyes closed
+(95\% CI $[0.22, 0.59]$).
+
+Calibration reduced amplitude error by 21.2 percentage points for tracked
+tilt (95\% CI $[8.0, 32.2]$) and 1.1 points for fixed-pose tracks (95\% CI
+$[-2.3, 3.7]$). After calibration, mean $r$ was 0.23 higher for tracked tilt
+than for fixed-pose tracks (95\% CI $[0.15, 0.31]$). The router selected
+tracked tilt for lumbar acceleration. Its gyroscope choice affected the
+intervals used to compute sway measures, which accounts for the different ICCs.
+
+\subsection{Controlled sway with known lumbar motion}
+\label{app:controlled-sway}
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=.85\linewidth]{figures/controlled_sway.pdf}
+  \caption{\textbf{Lumbar displacement and acceleration during prescribed lateral sway (Appendix~\ref{app:controlled-sway}).}
+  Within each panel, rows give peak displacement in millimetres and columns
+  give frequency in hertz. Darker cells indicate larger departures from
+  exact recovery (an amplitude ratio of one, zero phase lag and zero error).
+  Negative phase indicates a lag. For method~4 the displacement panels
+  describe the input to the tilt model. Acceleration RMSE uses the
+  mean-centered error along each axis of specific force.}
+  \label{fig:controlled-sway}
+\end{figure*}
+
+We animated a textured SMPL-X body model swaying laterally about
+the ankles with both feet planted. At each frequency
+(0.25, 0.5, 1 and 1.5\,Hz), the peak lumbar displacements were 1, 5, 10 and 20\,mm. We measured spurious movement in a clip of the model
+We measured spurious movement in a clip of the model
+swaying in place. Each sequence lasted 12\,s at 30 frames/s
+($960\!\times\!720$ pixels) and used a fixed frontal camera 3.45\,m from
+the body with a focal length of 1,200 pixels. We used RTMW-L with a fixed
+person box, GVHMR in static-camera mode, WIMUSim for inertial simulation
+and AllTracker at 10\,Hz. The model's known height set the scale in metres.
+
+For amplitude $A$ and frequency $f$, lateral displacement in the
+forward-left-up frame was $x(t)=-A\sin(2\pi ft)$. The lumbar position
+relative to the ankle pivot was $p_\star=(c,x,\sqrt{h^2-x^2})^\top$,
+where $h=0.986$\,m is the upright lumbar height above the pivot and $c$ is
+a constant forward offset. The reference orientation $R_\star$ rotated
+about the forward axis by $\phi=-\arcsin(x/h)$. Differentiating the
+prescribed motion gave reference specific force
+$a_\star=R_\star^\top(\ddot p_\star-g)$ and reference angular velocity
+$\omega_\star=(\dot\phi,0,0)^\top$.
+
+Over the central 8\,s, we fitted lateral displacement to a sinusoid at the
+prescribed frequency plus an intercept and linear trend. We measured
+phase relative to $x(t)$ and divided the fitted amplitude by $A$. Residual
+RMS measures the variation left after the fit. The stationary fit used the
+intercept and trend. We compared force and angular velocity directly in the
+anatomical axes at 128\,Hz, using the lumbar development gain for tracked
+tilt and unit gains for body motion and fixed-pose tracks.
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=.86\linewidth]{figures/fig_sway_bland_altman.pdf}
+  \caption{\textbf{Bland-Altman plots for calibrated tilt.}
+  Each point represents one participant. Orange lines mark the mean
+  difference (tilt minus measured), dashed lines the limits of agreement
+  (mean difference $\pm 1.96$ sample standard deviations), and grey lines
+  zero. Tilt underestimated mean frequency in every pair, by 0.21\,Hz
+  on average with eyes open and 0.27\,Hz with eyes closed. The error grew
+  with frequency, so the limits are descriptive.}
+  \label{fig:sway-bland-altman}
+\end{figure*}
+
+% Source: paper_followup_20261211/generator_clip_features.csv.
+% Source for the expanded common sample: biomechanical/results/generator_agreement.csv.
+\begin{table*}[!t]
+  \caption{\textbf{Agreement with worn IMUs on gait and balance measures.}
+  Each row compares methods on matched clips for $n$ participants.
+  Values are ICC(A,1) with 95\% intervals from 2,000 participant bootstrap resamples.
+  Dashes indicate missing POSE2IMU estimates.}
+  \label{tab:generator-agreement}
+  \centering
+  \newcommand{\iccCI}[3]{\raisebox{-4pt}[12pt][9pt]{\shortstack{$#1$\\{\footnotesize$[#2,#3]$}}}}
+  \small
+  \setlength{\tabcolsep}{2pt}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrccccc@{}}
+    \toprule
+    Measure & $n$ & Body alone & Router & BMIR & VSMP-IMU & POSE2IMU \\
+    \midrule
+    \multicolumn{7}{@{}l}{\textit{A. Shared estimates from all five methods}} \\
+    Cadence & 21 & \iccCI{0.96}{0.92}{0.98} & \iccCI{0.96}{0.92}{0.98} & \iccCI{0.64}{0.29}{0.97} & \iccCI{0.07}{-0.05}{0.16} & \iccCI{-0.09}{-0.26}{0.20} \\
+    L stride time & 10 & \iccCI{0.92}{0.81}{0.99} & \iccCI{0.92}{0.81}{0.99} & \iccCI{0.91}{0.79}{0.99} & \iccCI{0.01}{-0.21}{0.12} & \iccCI{0.11}{-0.22}{0.40} \\
+    R stride time & 12 & \iccCI{0.91}{0.73}{0.98} & \iccCI{0.91}{0.73}{0.98} & \iccCI{0.19}{-0.36}{0.83} & \iccCI{0.02}{-0.34}{0.11} & \iccCI{-0.06}{-0.43}{0.24} \\
+    L gait speed & 14 & \iccCI{0.41}{0.16}{0.60} & \iccCI{0.41}{0.16}{0.60} & \iccCI{0.39}{0.00}{0.67} & \iccCI{0.19}{-0.13}{0.42} & \iccCI{0.01}{-0.01}{0.03} \\
+    L stride time CV & 3 & \iccCI{-0.41}{-1.50}{0.23} & \iccCI{-0.41}{-1.50}{0.23} & \iccCI{0.82}{0.49}{0.82} & \iccCI{0.85}{-0.09}{0.98} & \iccCI{0.01}{-0.05}{0.10} \\
+    Lumbar RMS, open & 33 & \iccCI{0.34}{-0.05}{0.61} & \iccCI{0.64}{0.25}{0.77} & \iccCI{0.61}{0.21}{0.78} & \iccCI{0.02}{0.00}{0.05} & \iccCI{-0.01}{-0.03}{0.02} \\
+    Lumbar RMS, closed & 32 & \iccCI{0.45}{-0.02}{0.73} & \iccCI{0.62}{0.53}{0.86} & \iccCI{0.55}{0.21}{0.72} & \iccCI{0.00}{-0.05}{0.06} & \iccCI{0.00}{-0.04}{0.03} \\
+    \midrule
+    \multicolumn{7}{@{}l}{\textit{B. Shared estimates from four methods}} \\
+    L turn duration & 17 & \iccCI{0.87}{0.55}{1.00} & \iccCI{0.87}{0.55}{1.00} & \iccCI{0.87}{0.55}{1.00} & \iccCI{0.06}{-0.01}{0.17} & --- \\
+    R turn duration & 16 & \iccCI{0.99}{0.97}{1.00} & \iccCI{0.99}{0.97}{1.00} & \iccCI{0.99}{0.98}{1.00} & \iccCI{0.02}{-0.11}{0.11} & --- \\
+    L peak turn speed & 17 & \iccCI{0.95}{0.87}{0.98} & \iccCI{0.95}{0.87}{0.98} & \iccCI{0.96}{0.88}{0.98} & \iccCI{0.21}{0.04}{0.43} & --- \\
+    R peak turn speed & 16 & \iccCI{0.90}{0.73}{0.96} & \iccCI{0.90}{0.73}{0.96} & \iccCI{0.91}{0.75}{0.96} & \iccCI{0.01}{-0.12}{0.18} & --- \\
+    Five-rise duration & 5 & \iccCI{1.00}{0.99}{1.00} & \iccCI{1.00}{0.99}{1.00} & \iccCI{1.00}{0.99}{1.00} & \iccCI{0.57}{-0.34}{0.81} & --- \\
+    TUG turn duration & 4 & \iccCI{0.57}{-0.79}{0.99} & \iccCI{0.57}{-0.79}{0.99} & \iccCI{0.57}{-0.78}{0.99} & \iccCI{0.08}{0.00}{0.10} & --- \\
+    \bottomrule
+  \end{tabular*}
+\end{table*}
+
+\runinheading{Displacement recovery.}
+The body model recovered 23-44\% of the 1\,mm displacement and 51-59\%
+of the 5\,mm displacement (Fig.~\ref{fig:controlled-sway}). At 20\,mm,
+the recovered fraction fell from 72\% at 1\,Hz to 23\% at 1.5\,Hz.
+Scaling the body model to its known height changed the displacement
+amplitude by less than 0.3\%.
+Fixed-pose tracks recovered 92-104\% of the 20\,mm
+amplitude with less than $2^\circ$ of phase error. At 1\,mm, which
+projected to about 0.35 pixels, they recovered 21-33\% of the amplitude.
+
+For the stationary body, residual displacement was 0.17\,mm RMS for the
+body model and 0.08\,mm for fixed-pose tracks. Their dynamic acceleration
+RMSEs were 0.0079 and 0.0031\,m/s$^2$, respectively.
+
+At 1\,mm of prescribed sway, the body model recovered a median amplitude
+of 0.35\,mm. The median RMS of the displacement residual over 2-6\,Hz was
+0.061\,mm for the body model and 0.022\,mm for fixed-pose tracks. This band
+lies above the prescribed sway frequencies and can contain harmonics and noise.
+
+\runinheading{Anatomical direction of specific force.}
+A leftward lean gives a negative rotation about the forward axis in the
+reference frame. Equation~\eqref{eq:tilt} applies the opposite sign. At
+20\,mm and 0.5\,Hz the displacement used by the tilt model closely matched
+the reference, while the lateral specific-force waveform was reversed
+(Fig.~\ref{fig:sway-direction}). The median lateral correlation across
+moving conditions was $-0.91$. Reversing the tilt rotation brought the
+median correlation to $0.91$ and reduced median dynamic acceleration RMSE
+from 0.094 to 0.035\,m/s$^2$ (Table~\ref{tab:controlled-force}).
+
+For estimated orientation $\hat R$ and acceleration $\hat b$ in global
+coordinates, the specific-force error has a gravity term
+$(R_\star^\top-\hat R^\top)g$ and a
+translation term $\hat R^\top\hat b-R_\star^\top\ddot p_\star$. For the body
+model, median dynamic RMSE was 0.055\,m/s$^2$ for translation and
+0.018\,m/s$^2$ for gravity. Including per-axis offsets increased its median
+specific-force RMSE from 0.062 to 0.624\,m/s$^2$ (Table~\ref{tab:controlled-force}).
+
+The wearable comparisons in Table~\ref{tab:sway-calibration} use
+tracked tilt as defined in Eq.~\eqref{eq:tilt}. Reversing the sign of
+a signal leaves its RMS unchanged. The fitted rotation used
+to align those signals can reverse both horizontal axes at once, which
+can conceal the directional error we observed in the lateral sway videos.
+
+\subsection{Agreement on individual lumbar sway measures}
+\label{app:lumbar-sway}
+Agreement varied even among measures derived from the same lumbar signal
+(Appendix~\ref{app:features}). With eyes closed, calibrated tilt gave an ICC
+of 0.83 for sway area but only 0.11 for jerk cost. It underestimated jerk
+cost in all 34 participants, with the largest errors at high values
+(Fig.~\ref{fig:sway-bland-altman}).
+
+\subsection{Comparison with camera-only generators}
+\label{app:generators}
+
+We compare BMIR, the body model and the router
+with two camera-only generators. Our
+VSMP-IMU adaptation~\cite{ray2026vsmpimu} uses video descriptions to
+generate motion with HY-Motion and simulates readings with
+IMUSim~\cite{wen2025hymotion,young2011imusim}. POSE2IMU conditions
+Kimodo on both video descriptions and poses~\cite{rempe2026kimodo}.
+Both generators covered 220 matched windows
+of at least 2.5\,s from 34 evaluation participants.
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=.94\linewidth]{figures/bayes_benchmark.png}
+  \caption{\textbf{Three-axis RMSE across tasks.} Medians and 95\% participant bootstrap intervals on logarithmic axes, with the opposite-half rotation used only for scoring. Each participant contributes the median across sites and clips. The top row covers 999 evaluation clips from 35 people. The bottom row covers 220 windows from 34 people shared with the video generators. Black ticks mark measured RMS amplitude.}
+  \label{fig:signal-rmse}
+\end{figure*}
+
+\begin{table*}[!t]
+  \caption{\textbf{Three-axis RMSE for BMIR without axis alignment (0.1-6\,Hz).}
+  We took medians over clips, then across participants, for specific force
+  ($f$, $\mathrm{m/s^2}$) and angular velocity ($\omega$, $\mathrm{rad/s}$).
+  Sway.}
+  \label{tab:ssm-task-sites}
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{2pt}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}l*{12}{r}@{}}
+    \toprule
+    & \multicolumn{2}{c}{Walk} & \multicolumn{2}{c}{$360^\circ$ turn} & \multicolumn{2}{c}{Chair rises} & \multicolumn{2}{c}{TUG} & \multicolumn{2}{c}{Eyes open} & \multicolumn{2}{c}{Eyes closed} \\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){8-9}\cmidrule(lr){10-11}\cmidrule(l){12-13}
+    Site & $f$ & $\omega$ & $f$ & $\omega$ & $f$ & $\omega$ & $f$ & $\omega$ & $f$ & $\omega$ & $f$ & $\omega$ \\
+    \midrule
+    Forehead & 1.853 & 0.343 & 1.207 & 0.433 & 1.208 & 0.233 & 2.043 & 0.419 & 0.065 & 0.015 & 0.079 & 0.019 \\
+    Sternum & 1.465 & 0.300 & 0.803 & 0.216 & 1.430 & 0.270 & 1.566 & 0.383 & 0.052 & 0.015 & 0.064 & 0.015 \\
+    Lumbar & 1.661 & 0.380 & 0.754 & 0.246 & 1.716 & 0.325 & 1.795 & 0.447 & 0.030 & 0.008 & 0.038 & 0.010 \\
+    L upper arm & 1.940 & 0.773 & 1.105 & 0.401 & 1.845 & 0.483 & 2.040 & 0.735 & 0.059 & 0.014 & 0.076 & 0.016 \\
+    R upper arm & 1.833 & 0.755 & 1.131 & 0.383 & 1.869 & 0.491 & 2.024 & 0.742 & 0.063 & 0.014 & 0.079 & 0.016 \\
+    L wrist & 1.815 & 0.867 & 1.178 & 0.510 & 2.559 & 0.747 & 2.586 & 1.164 & 0.044 & 0.015 & 0.060 & 0.015 \\
+    R wrist & 1.683 & 0.821 & 1.029 & 0.515 & 2.691 & 0.689 & 2.588 & 1.028 & 0.045 & 0.012 & 0.057 & 0.015 \\
+    L hand & 2.095 & 1.146 & 1.337 & 0.592 & 2.542 & 0.950 & 3.260 & 1.496 & 0.039 & 0.015 & 0.050 & 0.013 \\
+    R hand & 1.874 & 1.048 & 1.197 & 0.642 & 2.761 & 0.863 & 3.064 & 1.275 & 0.042 & 0.012 & 0.046 & 0.013 \\
+    L thigh & 2.945 & 0.975 & 1.416 & 0.632 & 2.696 & 0.328 & 2.985 & 0.979 & 0.028 & 0.007 & 0.032 & 0.008 \\
+    R thigh & 3.244 & 0.911 & 1.400 & 0.631 & 2.874 & 0.345 & 3.565 & 1.105 & 0.025 & 0.006 & 0.032 & 0.008 \\
+    L shank & 3.519 & 1.496 & 1.435 & 0.772 & 0.796 & 0.247 & 2.793 & 1.371 & 0.021 & 0.005 & 0.026 & 0.007 \\
+    R shank & 3.842 & 1.471 & 1.485 & 0.738 & 0.831 & 0.215 & 3.552 & 1.519 & 0.020 & 0.005 & 0.026 & 0.006 \\
+    L foot & 5.008 & 1.810 & 1.865 & 0.982 & 0.690 & 0.242 & 4.075 & 1.597 & 0.009 & 0.002 & 0.010 & 0.003 \\
+    R foot & 5.277 & 1.776 & 1.567 & 0.923 & 0.819 & 0.282 & 5.030 & 1.909 & 0.010 & 0.002 & 0.011 & 0.003 \\
+    \bottomrule
+  \end{tabular*}
+\end{table*}
+
+Both generators use Qwen3-VL-8B-Instruct~\cite{bai2025qwen3vl} to describe
+the video. For VSMP-IMU, we combine five responses per segment, check the
+movement sequence against the known task, and turn it into a prompt for
+HY-Motion. We join the generated segments before simulating the sensors
+with IMUSim. In POSE2IMU's second pipeline, developed by Parede, Bonarini,
+and Dornhofer Paro Costa, descriptions of five-second windows and poses
+from the video guide Kimodo. We use POSE2IMU's own simulator with a fixed
+axis transformation. Both generators simulate the same set of IMUs
+without using measured signals for alignment or calibration.
+
+We apply the same feature extractor to measured and virtual IMUs.
+For each generator and clip, we average a feature over the valid seeds
+if at least three of five yield a value. We compute ICC(A,1) from
+participant averages over recordings with valid values for the measured
+IMUs and all methods reporting an estimate for that measure. Lumbar sway
+magnitude is the RMS horizontal acceleration at the lower back.
+
+\runinheading{Gait and balance from generated motion.}
+On matched walks, cadence ICC was 0.96 for the body
+model and router, 0.07 for VSMP-IMU, and $-0.09$ for POSE2IMU
+(Table~\ref{tab:generator-agreement}). The paired 95\% interval for the
+difference between generators included zero. For horizontal lumbar RMS
+acceleration, both generators had $|\mathrm{ICC}|\leq 0.02$. With body motion alone,
+ICC was 0.34 with eyes open and 0.45 with eyes closed. With the router
+selecting tracked tilt for lumbar acceleration, ICC was 0.64 and 0.62,
+respectively.
+
+\runinheading{Cadence agreement.}
+Mean absolute cadence error was
+2.2 steps/min for the body model and router, 20.1 for VSMP-IMU, and
+22.0 for POSE2IMU. The paired difference in cadence ICC was $-0.89$
+for VSMP-IMU minus the body model (95\% CI $[-1.03,-0.80]$) and $0.16$
+for VSMP-IMU minus POSE2IMU ($[-0.09,0.29]$). The intervals for the
+difference between generators included zero for all seven measures in panel A.
+
+\runinheading{Turns and chair rises.}
+Of the two generators, only VSMP-IMU yielded turn and five-rise durations.
+For left and right $360^\circ$ turns, mean absolute duration errors were
+2.50 and 2.60\,s for VSMP-IMU and 0.27 and 0.08\,s for the body model and
+router. The comparisons for TUG turn duration, five-rise duration, and
+stride-time variability are exploratory.
+
+\runinheading{Waveform comparison.}
+VSMP-IMU matches the length of a video segment but generates its own
+event timing. A step can therefore occur at a different instant in the
+generated and recorded signals. We evaluate VSMP-IMU using the features
+in Table~\ref{tab:generator-agreement}. POSE2IMU uses pose constraints at
+specific times, so we also compare its waveforms with the measured IMUs
+(Fig.~\ref{fig:signal-rmse}). On matched windows, the router had lower
+gyroscope RMSE than POSE2IMU across tasks.
+
+\clearpage
+\section{Additional BMIR Experiments}
+\label{app:ssm}
+
+\subsection{Trial exclusions and sensor checks}
+\label{app:ssm-coverage}
+\label{app:ssm-axes}
+One eyes-closed trial had less than 10\,s of paired data. Two eyes-open
+trials lacked usable torso tracks. Of the retained eyes-closed trials,
+5 had one usable view, 9 had two and 17 had three. The corresponding
+counts with eyes open were 2, 9 and 21.
+
+All ten development trials confirmed the negative sign of the
+gravity term in Eq.~\eqref{eq:lumbar-signals}. We compared the pitch
+rate from video with all three gyroscope axes. We required the
+$y$ axis to have the strongest absolute correlation and a positive
+sign. Only 26 of 40 comparisons passed, below the planned 80\%
+threshold. The counts out of ten were 8 for the lumbar sensor, 6 for
+the sternum, 9 for the thigh and 3 for the shin. We kept the original
+axes throughout.
+
+The trials lasted about 30\,s, so frequencies below 0.1\,Hz spanned
+fewer than three cycles. The median share of measured AP power below
+0.1\,Hz was 49.9\% with eyes closed and 55.0\% with eyes open,
+relative to the total power up to 3.5\,Hz after centering.
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=.98\linewidth]{figures/bmir_rendered_sites.png}
+  \caption{\textbf{AP specific force estimated from videos of sway.}
+  Each panel gives the peak lumbar displacement. Numbers show the predicted amplitude
+  as a percentage of the reference amplitude at each site. Color shows signed waveform correlation $r$.
+  Both are medians across 34 fits. The feet have zero reference amplitude, so neither measure is
+  defined there. Table~\ref{tab:known-sites} reports errors for both feet.}
+  \label{fig:ssm-simulation}
+\end{figure*}
+
+\subsection{Simulated motion and tracking error}
+\label{app:ssm-simulation}
+Each trial lasted 20\,s. We used three simulated cameras and 40
+independent noise draws, reusing each draw across the five conditions.
+The first training fold supplied the sagittal motion and noise
+parameters. We generated the three sagittal tracks from physical
+displacements without applying the fitted scale factors $G_j$.
+We estimated sway amplitude and time scale from the tracks in each trial.
+
+We used 0.5\,Hz cosine waves for lumbar tilt (5\,mrad peak) and
+AP translation (5\,mm peak). For lumbar tilt alone, we moved the
+hip to keep the lumbar sensor position fixed. For lumbar translation
+alone, we kept the trunk upright. We then applied both motions in phase.
+
+To simulate trunk bending, we held the hip fixed and varied lumbar
+tilt. We adjusted upper trunk tilt to keep the length-weighted mean
+trunk tilt $m$ constant. In the no-motion control, all body segments
+remained stationary.
+
+We assigned the same pitch to both shanks and both thighs, with the feet
+fixed. The head and arms followed the upper trunk. We computed
+each site's reference force from its translational acceleration
+and the first-order projection of gravity, and its angular velocity
+from the prescribed pitch. For the additional camera inputs, we
+projected the forehead, thigh and upper-arm displacements into
+views at $45^\circ$, $90^\circ$ and $135^\circ$ from the front.
+We added independent Gaussian noise to the increments and the 41
+pose coordinates using the variances in Table~\ref{tab:ssm-dynamics}.
+These tests assess the response to sagittal motion. They do not
+test independent limb rotations.
+
+For tilt alone, mean three-axis force correlations ranged from
+$-0.006$ to $0.162$ across the 13 moving sites. For translation
+alone they ranged from $0.395$ to $0.785$. During bending, the
+additional tracks captured upper body motion ($r=0.348$ to $0.588$
+at eight sites), while lumbar $r$ remained below $0.001$ in magnitude. In the
+stationary control, three-axis force RMSE ranged from 0.0094 to
+0.0288\,m/s$^2$ across sites. Table~\ref{tab:known-sites}
+reports the combined motion. Table~\ref{tab:ssm-simulation} isolates
+the two contributions to lumbar AP force in Eq.~\eqref{eq:lumbar-signals}.
+
+\begin{table}[H]
+  \caption{BMIR accuracy for simulated lumbar AP force.
+  Values are means over 40 noise draws. RMS and RMSE are in $\mathrm{m/s^2}$.}
+  \label{tab:ssm-simulation}
+  \centering
+  \small
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+    \toprule
+    & \multicolumn{2}{c}{RMS force} & & \\
+    \cmidrule(lr){2-3}
+    Motion & True & BMIR & RMSE & $r$ \\
+    \midrule
+    Lumbar tilt only              & 0.0347 & 0.0023 & 0.0349 & $\mainresult{-0.084}$ \\
+    Lumbar translation only       & 0.0349 & 0.0259 & 0.0131 & \mainresult{0.949} \\
+    In-phase tilt and translation & 0.0696 & 0.0257 & 0.0460 & \mainresult{0.948} \\
+    Trunk bending                 & 0.0417 & \mainresult{0.0014} & 0.0417 & 0.001 \\
+    No motion (control)           & 0 & \mainresult{0.0014} & 0.0014 & --- \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+When we estimated tracking noise from the no-motion control, the
+variance estimates were 20-37\% below the imposed values across the
+three body regions. For the interval check in Section~\ref{sec:calibration},
+we drew 80 trials from the fitted lumbar component of BMIR and held the generating
+parameters fixed during estimation. The 95\% intervals covered
+94.7\% of simulated pitch readings.
+
+\subsection{Videos of AP sway}
+\label{app:ssm-rendered}
+We rotated the body model from Appendix~\ref{app:controlled-sway}
+about the ankles. One fixed camera viewed the body at $60^\circ$
+from the front. We used the known camera projection and body
+dimensions, AllTracker displacements and GVHMR poses estimated
+from the clips. We calculated reference signals independently at
+the nominal sensor locations. As in the videos, rotation
+increased linearly from zero at ankle height to the full pitch
+18\,cm above the ankles. This left both feet stationary and reduced
+the rotation at the shanks.
+
+We included tangential and centripetal acceleration and projected
+gravity onto the rotating axes. We checked the resulting force by
+numerically differentiating the site positions. After filtering
+predictions and references at 0.1-3.5\,Hz, we scored the central
+8\,s of each 12\,s clip. For each moving site, we fitted a sinusoid
+at the imposed frequency and a linear trend to each AP force
+waveform and divided the predicted amplitude by the reference amplitude.
+
+We applied each BMIR fit to the same clips to test sensitivity
+to the training split for one body and camera view
+(Fig.~\ref{fig:ssm-simulation}).
+For 20\,mm sway, median lumbar AP amplitude recovery fell from 82.3\% at
+0.25\,Hz to 44.8\% at 3.25\,Hz. The fastest large movements exceed
+typical quiet sway. For the stationary clip, median three-axis force
+RMSE ranged from 0.0003 to 0.0012\,m/s$^2$ across sites.
+
+\subsection{Paired comparisons and displacement scale factors}
+\label{app:ssm-paired}
+\label{app:ssm-ablation}
+Table~\ref{tab:ssm-paired} compares the lumbar component of BMIR
+against three reference predictions
+during eyes-closed sway. The first
+sets the mean-centered AP force to zero at every frame. Its
+correlation with the IMU is undefined because the prediction is
+constant.
+
+The other two comparisons were exploratory. The learned router from
+the five-task evaluation used its own preprocessing and selected
+gravity from tilt for lumbar force in every trial. This method
+estimates body lean from the displacement of points tracked on the
+lower back. We reversed the sign of the estimated tilt before
+projecting gravity onto the sensor axis
+(Appendix~\ref{app:reconstruction-details}). For the tracker comparison,
+we refitted the lumbar component of BMIR using Lucas-Kanade instead of AllTracker
+on the same patches and frames.
+
+\begin{table}[H]
+  \caption{Mean paired difference in lumbar AP force RMSE
+  ($\mathrm{m/s^2}$) during eyes-closed sway. Negative values favor BMIR.}
+  \label{tab:ssm-paired}
+  \centering
+  \small
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrr@{}}
+    \toprule
+    Reference & Change & 95\% CI \\
+    \midrule
+    Zero AP force & $\mainresult{-0.0150}$ & $[-0.0253,-0.0027]$ \\
+    Lean from lumbar tracks & $\mainresult{-0.0097}$ & $[-0.0139,-0.0055]$ \\
+    BMIR with Lucas-Kanade & $\mainresult{-0.0146}$ & $[-0.0283,-0.0059]$ \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+The paired mean change in $r$ from calibrated lean to BMIR
+was $+0.011$ (95\% CI $[-0.020,0.038]$). This gives little evidence
+of a consistent gain in correlation across participants during sway.
+
+With tracking errors correlated across frames, fitting a displacement
+scale factor for each body region changed mean RMSE by
+$-0.0177$\,m/s$^2$ (95\% CI $[-0.0353,-0.0062]$).
+
+\runinheading{Example waveform.}
+Even in the trial with the highest correlation
+(Fig.~\ref{fig:lumbar-traces}), BMIR underestimated the
+largest peak near 21\,s. Its peak was 0.104\,m/s$^2$, compared
+with 0.214\,m/s$^2$ measured by the IMU.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figures/bayes_traces.pdf}
+  \caption{Lumbar AP specific force during eyes-closed sway in the
+  0.1-3.5\,Hz band. BMIR achieved its highest correlation ($r=0.928$) and lowest
+  RMSE (0.0233\,m/s$^2$) in this trial. Shading marks its pointwise
+  95\% prediction interval.}
+  \label{fig:lumbar-traces}
+\end{figure}
+
+\subsection{Spectral estimates and randomized timing}
+\label{app:ssm-spectra}
+We used the windows in Appendix~\ref{app:posterior} and a 0.1\,Hz
+frequency grid. Within each band we summed the powers and complex
+cross-power before computing ratios. A bin on a shared boundary
+belongs to the higher band. We included 3.5\,Hz in the last band.
+For each participant, we divided all measured spectral terms by
+their IMU power, then averaged these normalized terms across
+participants to compute squared coherence. We averaged the BMIR
+prediction in Eq.~\eqref{eq:expected-coherence} across participants.
+For each participant, we took the square root of the ratio of
+predicted to measured power to obtain the amplitude ratio.
+The phase of the mean normalized cross-spectrum indicated a lag of
+$1.8^\circ$ at 0.2-0.5\,Hz and $7.9^\circ$ at 0.5-1\,Hz.
+Low coherence makes phase hard to interpret in the two higher bands.
+
+In the 80 trials generated from the lumbar component of BMIR, we pooled spectral
+powers across trials to check Eq.~\eqref{eq:expected-coherence}.
+The largest absolute gap between expected and simulated coherence
+was 0.040 across both channels and all four bands.
+
+For each of 2,000 repetitions, we randomized the phase of the
+cross-spectrum independently for each participant and frequency,
+keeping the same shift across windows. This preserved both signals'
+power. We took the maximum squared coherence over all 35 frequencies
+in each repetition. Its 95th percentile was 0.110 for eyes-closed
+lumbar AP force. In this exploratory test, measured coherence exceeded
+that threshold at every frequency from 0.1 through 1.0\,Hz
+(Fig.~\ref{fig:frequency-response}). At 1.1\,Hz the measured value
+was 0.109, so the endpoint of the detected range is sensitive to
+the threshold.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figures/bayes_frequency.png}
+  \caption{Expected squared coherence under the shared and scaled bend priors
+  and measured squared coherence for eyes-closed lumbar AP force. The dotted line marks
+  the 95th percentile of the maximum squared coherence under randomized
+  timing (0.110).}
+  \label{fig:frequency-response}
+\end{figure}
+
+\subsection{Interval scores across participants}
+\label{app:ssm-intervals}
+Figure~\ref{fig:calibration} compares BMIR with the Kalman filter
+against calibrated lean for each participant.
+The mean score difference (Kalman filter minus calibrated lean) was
+$-0.129$\,m/s$^2$ (95\% CI $[-0.427,0.028]$). We repeated the average
+without each participant in turn, keeping the fitted models fixed.
+Omitting one participant reversed the difference to
+$+0.015$\,m/s$^2$. In that trial, the filter covered 99.1\% of
+samples with a mean width of 1.783\,m/s$^2$. Calibrated lean covered
+24.4\% with a width of 0.229\,m/s$^2$. We retained that trial in
+the main analysis.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figures/bayes_coverage.pdf}
+  \caption{Coverage versus mean prediction interval width for eyes-closed lumbar AP force. BMIR with the Kalman filter and calibrated lean each contribute one point per participant. Shading marks 90-98\% coverage.}
+  \label{fig:calibration}
+\end{figure}
+
+% ../fall_project/reconstruct_sensors_by_camera/SSmodel-idea/course_project/analysis/kalman_consistency.py
+\subsection{Statistical consistency of the Kalman filter}
+\label{app:kalman-consistency}
+We ran the forward filter on 80 trials drawn from BMIR
+(Appendix~\ref{app:ssm-simulation}) and 31 held-out eyes-closed recordings.
+At each 10\,Hz update with $d_k$ camera rows, we standardized the
+innovation as $\mathbf z_k=L_k^{-1}\boldsymbol\nu_k$ using the Cholesky
+factorization $S_k=L_kL_k^\top$. Under the Gaussian model with known
+parameters, these vectors are independent standard normals and the
+normalized innovation squared (NIS) $\|\mathbf z_k\|^2$ follows
+$\chi^2_{d_k}$~\cite{deschutter1999kalman}.
+
+\runinheading{Whiteness and normality.}
+We tested each component of $\mathbf z_k$ available throughout a trial.
+Median lag-one autocorrelation was $-0.001$ in simulation and $0.555$
+in recordings. At the nominal 5\% level, the Ljung--Box test~\cite{ljung1978measure}
+over lags 1--10 rejected whiteness in 39 of 720 simulated series and
+199 of 201 recorded series. The Shapiro--Wilk test~\cite{shapiro1965analysis}
+rejected normality in 41 and 195 series, respectively. Recorded
+innovations had heavier tails (median excess kurtosis $4.01$ versus
+$-0.04$). Given serial dependence and adaptation, these rates are
+descriptive. The checks assess both noise sources jointly.
+
+\runinheading{Innovation and state errors.}
+Across 16,000 simulated updates, NIS per observation
+$\sum_k\|\mathbf z_k\|^2/\sum_k d_k$ was 0.9997
+(95\% reference range $[0.9927,1.0073]$), and 94.9\% of updates fell
+within their central 95\% NIS limits. At the last camera update of
+each trial, we computed the normalized estimation error squared (NEES)
+$(\mathbf x_k-\boldsymbol\mu_k)^\top P_k^{-1}
+(\mathbf x_k-\boldsymbol\mu_k)$ for all 21 states, including tracking
+errors. Mean NEES was 20.92 (expected 21), within the 95\% range
+$[19.60,22.44]$ from $\chi^2_{80\times21}/80$.
+
+The true states were unknown in the recordings. For lumbar AP force,
+the predicted RMS error $\sqrt{\operatorname{tr}(B\Sigma B^\top)/N}$
+from Eq.~\eqref{eq:band-interval} exceeded the observed RMSE in
+29 of 31 trials (Table~\ref{tab:kalman-sensitivity}).
+
+\runinheading{Covariance sensitivity.}
+We scaled the augmented $Q$ and camera $R_k$ separately without
+refitting or changing the initial covariance or lumbar noise.
+Halving $Q$ raised median NIS per observation from 0.506 to 0.971.
+The median share within the 95\% limits reached only 53.7\%.
+Varying $R_k$ had little effect. Persistent errors accounted for
+99.9\% of fitted tracking variance.
+
+\begin{table}[H]
+  \caption{Kalman filter sensitivity to noise covariance.
+  Medians across 31 eyes-closed trials. Percentages give the share
+  of updates within 95\% NIS limits. AP force errors are in
+  $\mathrm{m/s^2}$ (0.1--3.5\,Hz).}
+  \label{tab:kalman-sensitivity}
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+    \toprule
+    & \multicolumn{2}{c}{Camera NIS} & \multicolumn{2}{c@{}}{Lumbar AP error} \\
+    \cmidrule(lr){2-3}\cmidrule(l){4-5}
+    Covariance & Per obs. & Within limits & RMSE & Predicted RMS \\
+    \midrule
+    Fitted & 0.506 & 37.6\% & 0.0553 & 0.0804 \\
+    $0.5Q$ & 0.971 & 53.7\% & 0.0553 & 0.0608 \\
+    $2Q$ & 0.265 & 21.2\% & 0.0553 & 0.1096 \\
+    $0.5R_k$ & 0.509 & 38.0\% & 0.0553 & 0.0804 \\
+    $2R_k$ & 0.501 & 37.3\% & 0.0553 & 0.0804 \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\subsection{Eyes-open sway and pitch rate}
+\label{app:ssm-secondary}
+Table~\ref{tab:ssm-secondary} gives the secondary waveform results.
+With eyes open, AP coherence exceeded the randomized timing threshold
+continuously through 0.8\,Hz. For pitch rate the corresponding
+range ended at 0.7\,Hz in both conditions.
+
+\begin{table}[H]
+  \caption{Median lumbar RMSE and $r$ during sway.
+  RMSE is in $\mathrm{m/s^2}$ for AP force and $\mathrm{rad/s}$ for pitch rate.}
+  \label{tab:ssm-secondary}
+  \centering
+  \small
+  \setlength{\tabcolsep}{2pt}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+    \toprule
+    & \multicolumn{2}{c}{Calibrated lean} & \multicolumn{2}{c@{}}{BMIR} \\
+    \cmidrule(lr){2-3}\cmidrule(l){4-5}
+    Signal & RMSE & $r$ & RMSE & $r$ \\
+    \midrule
+    AP, open & 0.0430 & 0.620 & 0.0440 & $0.677$ \\
+    Pitch, closed & 0.0109 & 0.536 & 0.0102 & $0.548$ \\
+    Pitch, open & 0.0096 & 0.367 & 0.0088 & $0.377$ \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\subsection{Trunk bend and auxiliary IMUs}
+\label{app:ssm-bend}
+We subtracted sternum pitch rate from lumbar pitch rate, then
+integrated and differentiated the difference in the frequency domain.
+We used the resulting angle and angular acceleration in the bend
+term of Eq.~\eqref{eq:unseen-bend}, with no fitted gain or delay.
+The gyroscopes served only to test the residuals after video prediction.
+
+At 2-3.5\,Hz, the median reduction in error power was
+12.7\% (95\% CI $[9.5\%,16.2\%]$). When we first subtracted the
+bend rate predicted from the hip and knee, the median change over
+0.1-3.5\,Hz was a 54.7\% increase in error power. Both estimates depend
+on sensor alignment and neither isolates the independent bend $e$.
+
+In the joint model of lumbar sway, adding three training gyroscopes
+(variant C versus B) increased mean AP RMSE by 0.0288\,m/s$^2$
+with eyes closed. A separate test used leg gyroscopes and camera
+trunk motion to predict bend. The best held-out result used lagged
+trunk motion alone, with $R^2=0.054$ (95\% CI $[-0.071,0.131]$).
+Appendix~\ref{app:sway-inputs} explains why we report the joint model
+results separately from the BMIR results.
+
+\begin{table}[H]
+  \caption{Sternum AP force components. Median RMS ($\mathrm{m/s^2}$)
+  and $r$ with measured force. With upper trunk pitch $m-wd$, the sum
+  gave $r=-0.519$ (eyes closed) and $-0.416$ (eyes open).}
+  \label{tab:bend-check}
+  \centering
+  \footnotesize
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+    \toprule
+    & \multicolumn{2}{c}{Eyes closed} & \multicolumn{2}{c@{}}{Eyes open} \\
+    \cmidrule(lr){2-3}\cmidrule(l){4-5}
+    Term & RMS & $r$ & RMS & $r$ \\
+    \midrule
+    Translation & 0.0065 & $0.472$ & 0.0048 & $0.385$ \\
+    Gravity & 0.0280 & $0.570$ & 0.0149 & $0.502$ \\
+    Sum & 0.0318 & $0.569$ & 0.0184 & $0.517$ \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\subsection{Sway results at all 15 sites}
+\label{app:sway-sites}
+Table~\ref{tab:ssm-sites} pools the three axes for each signal during sway.
+We averaged squared errors over time and axes before taking the
+square root and centered each axis separately before computing
+$r$. We fitted no rotation, gain or delay to a held-out IMU.
+Figure~\ref{fig:ssm-axes} shows each axis separately.
+
+During eyes-closed sway, using forward sway for upper trunk pitch
+increased the median three-axis force correlation from $-0.438$
+to $0.479$ at the sternum and from $-0.304$ to $0.506$ at the
+forehead. Correlations at the feet were close to zero.
+
+\begin{table*}[!t]
+  \caption{\textbf{Three-axis agreement between BMIR and worn IMUs during sway (0.1-3.5\,Hz).}
+  Values are medians across participants. RMSE is in $\mathrm{m/s^2}$
+  for specific force and $\mathrm{rad/s}$ for angular rate.}
+  \label{tab:ssm-sites}
+  \centering
+  \footnotesize
+  \renewcommand{\arraystretch}{.97}
+  \setlength{\tabcolsep}{2pt}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrrrr@{}}
+    \toprule
+     & \multicolumn{4}{c}{Eyes closed ($n=31$)} & \multicolumn{4}{c@{}}{Eyes open ($n=32$)} \\
+    \cmidrule(lr){2-5}\cmidrule(l){6-9}
+    & \multicolumn{2}{c}{Specific force} & \multicolumn{2}{c}{Angular rate}
+    & \multicolumn{2}{c}{Specific force} & \multicolumn{2}{c@{}}{Angular rate} \\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(l){8-9}
+    Site & RMSE & $r$ & RMSE & $r$ & RMSE & $r$ & RMSE & $r$ \\
+    \midrule
+    Forehead & 0.0698 & $0.506$ & 0.0161 & $0.293$ & 0.0527 & $0.370$ & 0.0134 & $0.250$ \\
+    Sternum & 0.0556 & $0.479$ & 0.0144 & $0.339$ & 0.0493 & $0.403$ & 0.0141 & $0.201$ \\
+    Lumbar & 0.0367 & $0.660$ & 0.0092 & $0.370$ & 0.0288 & $0.538$ & 0.0080 & $0.253$ \\
+    L upper arm & 0.0679 & $0.010$ & 0.0120 & $-0.006$ & 0.0567 & $0.007$ & 0.0130 & $0.030$ \\
+    R upper arm & 0.0720 & $0.026$ & 0.0141 & $0.017$ & 0.0611 & $-0.048$ & 0.0129 & $0.008$ \\
+    L wrist & 0.0523 & $0.071$ & 0.0128 & $0.054$ & 0.0409 & $-0.029$ & 0.0128 & $0.023$ \\
+    R wrist & 0.0516 & $-0.049$ & 0.0116 & $0.006$ & 0.0456 & $-0.026$ & 0.0117 & $0.005$ \\
+    L hand & 0.0425 & $0.297$ & 0.0103 & $0.177$ & 0.0355 & $0.201$ & 0.0137 & $0.130$ \\
+    R hand & 0.0459 & $0.273$ & 0.0100 & $0.102$ & 0.0386 & $0.302$ & 0.0115 & $0.130$ \\
+    L thigh & 0.0266 & $0.618$ & 0.0065 & $0.310$ & 0.0218 & $0.592$ & 0.0058 & $0.293$ \\
+    R thigh & 0.0272 & $0.614$ & 0.0060 & $0.376$ & 0.0203 & $0.509$ & 0.0054 & $0.290$ \\
+    L shank & 0.0202 & $0.419$ & 0.0063 & $0.224$ & 0.0174 & $0.421$ & 0.0044 & $0.226$ \\
+    R shank & 0.0205 & $0.384$ & 0.0055 & $0.218$ & 0.0179 & $0.447$ & 0.0046 & $0.215$ \\
+    L foot & 0.0075 & $0.048$ & 0.0023 & $-0.004$ & 0.0076 & $0.052$ & 0.0022 & $-0.001$ \\
+    R foot & 0.0083 & $0.034$ & 0.0028 & $0.022$ & 0.0069 & $0.019$ & 0.0019 & $0.025$ \\
+    \bottomrule
+  \end{tabular*}
+\end{table*}
+
+\begin{figure*}[!t]
+  \centering
+  \includegraphics[width=.84\linewidth]{figures/bayes_axes.png}
+  \caption{Median zero-lag Pearson $r$ between BMIR and worn IMUs by site and axis
+  on the trials in Table~\ref{tab:ssm-sites}. The $x,y,z$ axes point forward,
+  left and up. Blue indicates positive and orange negative correlations on a common scale.}
+  \label{fig:ssm-axes}
+\end{figure*}
+
+\subsection{Paired comparisons across tasks}
+\label{app:ssm-paired-tasks}
+% TODO
+
+\begin{table}[H]
+  \caption{Differences in ICC and MAE on matched clips
+  (BMIR minus 3D body motion alone). MAE is in steps/min for cadence,
+  seconds for durations and $\mathrm{m/s^2}$ for horizontal lumbar RMS.}
+  \label{tab:ssm-paired-tasks}
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{2pt}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+    \toprule
+    Measure & $n$ & $\Delta$ICC (95\% CI) & $\Delta$MAE \\
+    \midrule
+    Cadence & 35 & $-0.017\,[-0.034,-0.004]$ & $0.7642$ \\
+    L turn time & 33 & $0.000\,[0.000,0.000]$ & $-0.0002$ \\
+    Five rises & 23 & $0.000\,[0.000,0.000]$ & $0.0000$ \\
+    TUG turn & 31 & $-0.015\,[-0.071,0.004]$ & $0.0214$ \\
+    RMS, closed & 34 & $0.128\,[-0.193,0.520]$ & $0.0068$ \\
+    RMS, open & 34 & $0.309\,[0.061,0.497]$ & $-0.0150$ \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figures/bayes_differences.pdf}
+  \caption{Paired changes in ICC(A,1) from body motion alone to BMIR. Bars give 95\% participant bootstrap intervals. L and R indicate side or turn direction. CV denotes the coefficient of variation.}
+  \label{fig:feature-changes}
+\end{figure}
+
+\subsection{Camera views, missing frames and tracking errors}
+\label{app:ssm-robustness}
+% TODO
+
+\begin{table}[H]
+  \caption{Camera coverage by task across 1,000 evaluation clips.
+  Usable views passed the 3D projection check. Local displacement
+  tracks were missing for 268 of 15,000 site--clip pairs.}
+  \label{tab:ssm-coverage}
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{2pt}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+    \toprule
+    Task & Views & Usable & No track \\
+    \midrule
+    Walk & 1561 & 1556 & 225 \\
+    $360^\circ$ turn & 51 & 51 & 12 \\
+    Chair rises & 52 & 52 & 2 \\
+    Timed Up and Go & 160 & 159 & 21 \\
+    Eyes open & 100 & 100 & 3 \\
+    Eyes closed & 99 & 99 & 5 \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\begin{algorithm}[!t]
+  \caption{Independent 3D smoothers for comparison}
+  \label{alg:independent-sites}
+  \footnotesize
+  \begin{algorithmic}[1]
+    \Require The same video poses $D_s$, positions $b_s$, projections and tracks
+    \State Select additional settings by normalized RMSE on five
+      development participants. Compare 12 candidates per regime here
+      and 18 for Algorithms~\ref{alg:ssm-sites} and~\ref{alg:bayes-moving}.
+      Only the sway version of BMIR uses paired sagittal training folds.
+    \For{$s=1,\ldots,15$}
+      \State Infer $X_s=(p_s,\dot p_s,\ddot p_s)$ separately by minimizing
+      the Gaussian objective with dynamics penalty $\mathcal D$.
+      \Statex $\displaystyle\quad
+        \mathcal D(X_s)+\sum_k\frac{\|p_{sk}-b_{sk}\|^2}{\tau^2}
+        +\sum_{v,i,j}\frac{\|P_v\Delta_{ij}p_s-d_{vs,ij}\|^2}{\nu^2}.$
+      \State For sway use the Mat\'ern prior centered on $\bar b_s$,
+        $\lambda=4$, $\sigma_{xyz}=h_s(0.007,0.007,0.0015)$,
+        $\tau=0.08$\,m and $\nu^2=(0.12/\rho)^2+0.08^2\|d_{vs,ij}\|^2$.
+        Here $h_s$ is median height above the foot reference, floored at 0.16\,m.
+      \State For moving tasks use a diffuse initial state and integrated white jerk
+        of intensity $\tau^2(2\pi\,2.5)^6/30$, $\tau=0.006$\,m and
+        $\nu^2$ from Algorithm~\ref{alg:bayes-moving}.
+      \State For sway let $C_s=\Pi(\bar D_s)$ and
+        $\gamma_s=\mathbf e_z\times(p_s-\bar p_s)/h_s$.
+        Smooth the entries of $0.88\operatorname{Rot}(\gamma_s)C_s+0.12D_s$
+        about $C_s$ with $(\lambda,\sigma,\tau_R)=(4,0.007,0.006)$.
+      \State For motion let $c=b_s-b_n$ for the adjacent site $n$ and
+        $\gamma_s=0.15\,c\times(p_s-p_n-c)/\max(\|c\|^2,0.05^2)$.
+        Smooth $\operatorname{Rot}(\gamma_s)D_s$ using the jerk model with
+        $\tau_R=1$ in place of $\tau$.
+      \State Interpolate to the IMU clock, project onto $\mathrm{SO}(3)$
+        and postmultiply by $C_s^\top U$ for sway. Use the resulting
+        rotation $R_s$ to compute $R_s^\top(\ddot p_s+\mathbf g_+)$.
+        Average adjacent rotation increments
+        $\operatorname{rotvec}(R_{s,i}^\top R_{s,i+1})/\Delta t_i$
+        for angular rate, with one-sided endpoints.
+    \EndFor
+  \end{algorithmic}
+\end{algorithm}
+
+\begin{table}[H]
+  \caption{Median RMSE without axis alignment for BMIR and independent
+  3D smoothing (I). $\Delta$ is the median paired
+  difference (BMIR minus I) with 10,000 participant bootstrap resamples.}
+  \label{tab:independent-comparison}
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{2pt}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+    \toprule
+    Task & $n$ & BMIR & I & $\Delta$ [95\% CI] \\
+    \midrule
+    \multicolumn{5}{@{}l}{\textit{Three-axis force (m/s$^2$)}} \\
+    Walk & 35 & 2.1093 & 2.2374 & $-0.0701\,[-0.1330,-0.0492]$ \\
+    $360^\circ$ turn & 33 & 1.1455 & 1.1860 & $-0.0259\,[-0.0406,-0.0180]$ \\
+    Chair rises & 33 & 1.8446 & 1.7769 & $+0.0375\,[0.0286,0.0550]$ \\
+    TUG & 34 & 2.6828 & 2.7099 & $-0.0488\,[-0.1077,-0.0237]$ \\
+    Eyes open & 32 & 0.0341 & 0.0356 & $-0.0010\,[-0.0016,0.0003]$ \\
+    Eyes closed & 31 & 0.0387 & 0.0389 & $-0.0003\,[-0.0013,0.0006]$ \\
+    \multicolumn{5}{@{}l}{\textit{Three-axis rate (rad/s)}} \\
+    Walk & 35 & 0.8985 & 0.9198 & $-0.0226\,[-0.0272,-0.0068]$ \\
+    $360^\circ$ turn & 33 & 0.5338 & 0.5478 & $-0.0076\,[-0.0102,-0.0056]$ \\
+    Chair rises & 33 & 0.3463 & 0.3499 & $-0.0018\,[-0.0036,-0.0013]$ \\
+    TUG & 34 & 1.0563 & 1.0784 & $-0.0162\,[-0.0298,-0.0070]$ \\
+    Eyes open & 32 & 0.0106 & 0.0108 & $-0.00003\,[-0.00010,0.00002]$ \\
+    Eyes closed & 31 & 0.0100 & 0.0101 & $+0.00010\,[-0.00003,0.00018]$ \\
+    \multicolumn{5}{@{}l}{\textit{Lumbar AP force (m/s$^2$)}} \\
+    Eyes open & 32 & 0.0440 & 0.0489 & $-0.0055\,[-0.0068,-0.0029]$ \\
+    Eyes closed & 31 & 0.0543 & 0.0588 & $-0.0033\,[-0.0074,-0.0014]$ \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\subsection{Agreement on individual AP sway measures}
+\label{app:ssm-agreement}
+% TODO
+
+\begin{table}[H]
+  \caption{Lumbar AP sway agreement with worn IMUs (0.1--3.5\,Hz).
+  ICC denotes ICC(A,1) and Lean denotes calibrated pelvis lean.
+  MAE is in $\mathrm{m/s^2}$ for RMS force and $\mathrm{m^2/s^4}$ for power.}
+  \label{tab:ssm-agreement}
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{2pt}
+  \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+    \toprule
+    & \multicolumn{2}{c}{Closed ($n=31$)} & \multicolumn{2}{c@{}}{Open ($n=32$)} \\
+    \cmidrule(lr){2-3}\cmidrule(l){4-5}
+    Measure, method & ICC & MAE & ICC & MAE \\
+    \midrule
+    RMS, Lean & 0.711 & 0.0371 & 0.654 & 0.0343 \\
+    RMS, BMIR & 0.778 & 0.0366 & 0.820 & 0.0322 \\
+    Power, Lean & 0.812 & 0.0060 & 0.477 & 0.0051 \\
+    Power, BMIR & 0.926 & 0.0052 & 0.928 & 0.0036 \\
+    \bottomrule
+  \end{tabular*}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{figures/bayes_agreement.pdf}
+  \caption{\textbf{Lumbar AP force during eyes-closed sway.}
+  Each point gives estimate minus measurement versus their mean. Orange lines show the bias, dashed lines the bias $\pm1.96$ sample standard deviations and grey lines zero.}
+  \label{fig:ssm-agreement}
+\end{figure}
+
+\clearpage
+\label{ReferencesStartPage}
+\bibliographystyle{IEEEtran}
+% Allow a little extra space when breaking bibliography lines.
+\newcommand{\BIBdecl}{\sloppy\hyphenpenalty=50\emergencystretch=2em\spaceskip=2pt plus 1pt minus 0.9pt}
+\IEEEtriggeratref{45}
+\bibliography{references}
+
+\end{document}

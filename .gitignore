@@ -1,0 +1,42 @@
+# Unmodified local snapshot and any mounted lab data
+/archive/
+/data/
+/.env
+/.venv/
+
+# Regenerated experiment outputs, including subject-level data
+/src/**/*results/
+/src/**/figures/
+/src/**/logs/
+/src/**/rendered/
+/src/**/*.csv
+*.h5
+*.hdf5
+*.pkl
+*.npz
+*.npy
+*.pt
+*.pth
+*.mp4
+*.log
+*.lock
+
+# Python and editor caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+.vscode/
+.idea/
+.DS_Store
+
+# TeX build products
+/build/
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.out
+*.synctex.gz
+*.toc

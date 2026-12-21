@@ -1,0 +1,10 @@
+*.py text eol=lf
+*.sh text eol=lf
+*.md text eol=lf
+*.png binary
+*.pdf binary
+*.gz binary
+
+# Preserve the bundled LaTeX distribution files byte for byte.
+manuscript/IEEEtran.* -text -whitespace linguist-vendored
+manuscript/*.sty -text -whitespace linguist-vendored

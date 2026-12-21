@@ -1,0 +1,99 @@
+\section*{Template guide: remove before submission}
+\label{sec:template-guide}
+
+This guide follows the course rubric supplied with the request. The weights
+below total 100\%. Replace every project placeholder with your own work, then
+set \verb|\showguidancefalse| in \texttt{main.tex} to hide the rubric labels
+and this guide. That switch does not remove placeholders, sample tables, or
+the diagram.
+
+\subsection*{Rubric coverage}
+\begin{tabularx}{\linewidth}{@{}l r X@{}}
+\toprule
+Criterion & Weight & What the paper should establish \\
+\midrule
+Novelty & 20\% & State what is new, why it matters, and what evidence supports it. \\
+Length & 5\% & Keep the main paper to 6--8 pages, excluding references and appendices. \\
+Code \& Appendix & 15\% & Submit the PDF and code in a compressed file; a pure theory project must include complete proofs. \\
+Abstract & 5\% & Summarize the main idea and contributions. \\
+Introduction & 5\% & State the problem and explain its importance. \\
+Related Work & 5\% & Distinguish the contribution from previous literature. \\
+Model / Method & 20\% & Explain the model, assumptions, computation, and differences from prior methods. \\
+Experiments & 20\% & Provide evidence that addresses the research question and supports the claims. \\
+Conclusion \& Future Work & 5\% & Give the main takeaways, limitations, and possible improvements. \\
+\bottomrule
+\end{tabularx}
+
+\subsection*{Novelty: approximate grading guidelines}
+These examples describe a subjective sliding scale; the category alone does
+not guarantee a grade.
+\begin{enumerate}[leftmargin=3.5em,itemsep=2pt,topsep=3pt]
+  \item[{$[\sim B]$}] A literature review with no new content.
+  \item[{$[\sim A]$}] A new combination of existing methods, supported by empirical
+    results and an explanation of why the combination works.
+  \item[{$[\sim A]$}] An existing method applied to a new dataset or problem domain,
+    with convincing empirical results.
+  \item[{$[\sim A+]$}] A new problem that is interesting or impactful and challenging
+    or non-trivial.
+  \item[{$[\sim A+]$}] Analysis of new properties of existing methods.
+  \item[{$[\sim A+]$}] A new method with motivation supported by evidence. Test whether
+    the proposed reason for improvement actually explains the improvement.
+  \item[{$[\sim A+]$}] Rigorous theoretical analysis of existing phenomena.
+\end{enumerate}
+
+\subsection*{Method and experiment reminders}
+\textbf{Method.} Create an original figure showing the main computation graph;
+reusing another paper's figure is insufficient, even with attribution. Adapt
+the supplied editable diagram to your actual method. Define notation clearly
+and use equations, an algorithm box, or formal statements where useful.
+Describe the relevant models, losses, domains, assumptions, conjectures,
+theorems, or propositions. Make differences from earlier approaches clear,
+using a figure or table when helpful.
+
+\textbf{Experiments.} Choose the evidence that fits the project: comparisons
+with baselines on a real dataset; an ablation of specific choices; a synthetic
+experiment demonstrating a property absent from a baseline; detailed dataset,
+metric, and training descriptions; or quantitative and qualitative analysis.
+Explain dataset collection, key statistics, evaluation, and any practical
+training choices. A review project should include a table comparing the
+properties of the approaches. For a new method, connect each central claim
+to the experiment that tests it.
+
+\subsection*{Length: suggested seven-page plan}
+This is a planning aid, not a required allocation. Prefer concise writing and
+clear figures. The scaffold does not guarantee the final page count.
+\begin{center}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Part of the main paper & Approximate pages \\
+\midrule
+Title block and abstract & 0.50 \\
+Introduction & 0.75 \\
+Related Work & 0.75 \\
+Novelty & 0.25 \\
+Model / Method & 2.00 \\
+Experiments & 2.25 \\
+Conclusion \& Future Work & 0.50 \\
+\midrule
+Total main paper & 7.00 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection*{Code \& Appendix: final submission checklist}
+\begin{itemize}[leftmargin=*,itemsep=2pt,topsep=3pt]
+  \item Replace all placeholders and pending results. Remove formatting-example
+    citations and cite the literature used in the project.
+  \item Check that the main paper is 6--8 pages. References and appendices do not
+    count toward this course limit.
+  \item Include an original method figure and enough detail to understand the
+    claims. Put additional proofs, details, and experiments in the appendices;
+    the supplied rubric allows as much appendix material as needed.
+  \item For an empirical project, include the compiled PDF and research code in
+    one compressed file, such as a ZIP. Include dependency information,
+    configurations, and instructions for reproducing the reported results.
+  \item For a pure theory project, include all proofs in the appendix; the rubric
+    exempts such projects from submitting code.
+  \item Turn off template guidance, recompile, and inspect the final PDF for
+    missing citations, broken references, unreadable figures, and layout errors.
+\end{itemize}

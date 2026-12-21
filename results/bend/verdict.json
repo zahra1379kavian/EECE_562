@@ -1,0 +1,10 @@
+{
+  "rule": "pooled held-out R\u00b2 >= 0.1 and 95% CI lower bound > 0 on eyes-closed clips",
+  "best_model": "camera_trunk_only_rate_lagged",
+  "best_heldout_r2": 0.054124134637175136,
+  "best_ci": [
+    -0.07051398099031347,
+    0.1314593425461109
+  ],
+  "predictable": false
+}

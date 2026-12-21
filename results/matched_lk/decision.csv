@@ -1,0 +1,7 @@
+method,coverage,score_change_vs_gain,main,acceptable,lower_error_vs_both
+butter,0.9464330475386576,-0.013633541756488662,True,True,False
+white,0.9578358247857927,0.2309602569213579,False,False,False
+correlated,0.9589143711229592,0.37456842527924505,False,False,False
+scale,0.9542005972269613,0.10309027976388299,False,False,False
+personal,0.955908009616762,0.2320252260389277,False,False,False
+forward,0.9737789022534145,-0.12779644365651718,True,True,False

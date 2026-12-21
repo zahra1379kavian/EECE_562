@@ -1,0 +1,9 @@
+# Python 3.10. CPU packages suffice for the numerical tests.
+numpy==1.24.4
+scipy==1.15.3
+pandas==2.3.3
+numba==0.60.0
+torch==2.1.2
+matplotlib==3.10.9
+h5py==3.16.0
+opencv-python==4.10.0.84

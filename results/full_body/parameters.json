@@ -1,0 +1,166 @@
+{
+  "candidates": {
+    "sway": [
+      {
+        "rate": 1.5,
+        "pixels": 0.12,
+        "body_sd": 0.08,
+        "pose": 0.02
+      },
+      {
+        "rate": 1.5,
+        "pixels": 0.12,
+        "body_sd": 0.08,
+        "pose": 0.12
+      },
+      {
+        "rate": 1.5,
+        "pixels": 0.4,
+        "body_sd": 0.08,
+        "pose": 0.02
+      },
+      {
+        "rate": 1.5,
+        "pixels": 0.4,
+        "body_sd": 0.08,
+        "pose": 0.12
+      },
+      {
+        "rate": 2.5,
+        "pixels": 0.12,
+        "body_sd": 0.08,
+        "pose": 0.02
+      },
+      {
+        "rate": 2.5,
+        "pixels": 0.12,
+        "body_sd": 0.08,
+        "pose": 0.12
+      },
+      {
+        "rate": 2.5,
+        "pixels": 0.4,
+        "body_sd": 0.08,
+        "pose": 0.02
+      },
+      {
+        "rate": 2.5,
+        "pixels": 0.4,
+        "body_sd": 0.08,
+        "pose": 0.12
+      },
+      {
+        "rate": 4.0,
+        "pixels": 0.12,
+        "body_sd": 0.08,
+        "pose": 0.02
+      },
+      {
+        "rate": 4.0,
+        "pixels": 0.12,
+        "body_sd": 0.08,
+        "pose": 0.12
+      },
+      {
+        "rate": 4.0,
+        "pixels": 0.4,
+        "body_sd": 0.08,
+        "pose": 0.02
+      },
+      {
+        "rate": 4.0,
+        "pixels": 0.4,
+        "body_sd": 0.08,
+        "pose": 0.12
+      }
+    ],
+    "moving": [
+      {
+        "hz": 2.5,
+        "pixels": 3.0,
+        "body_sd": 0.006,
+        "rot_hz": 2.5
+      },
+      {
+        "hz": 2.5,
+        "pixels": 3.0,
+        "body_sd": 0.006,
+        "rot_hz": 5.0
+      },
+      {
+        "hz": 2.5,
+        "pixels": 12.0,
+        "body_sd": 0.006,
+        "rot_hz": 2.5
+      },
+      {
+        "hz": 2.5,
+        "pixels": 12.0,
+        "body_sd": 0.006,
+        "rot_hz": 5.0
+      },
+      {
+        "hz": 4.0,
+        "pixels": 3.0,
+        "body_sd": 0.006,
+        "rot_hz": 2.5
+      },
+      {
+        "hz": 4.0,
+        "pixels": 3.0,
+        "body_sd": 0.006,
+        "rot_hz": 5.0
+      },
+      {
+        "hz": 4.0,
+        "pixels": 12.0,
+        "body_sd": 0.006,
+        "rot_hz": 2.5
+      },
+      {
+        "hz": 4.0,
+        "pixels": 12.0,
+        "body_sd": 0.006,
+        "rot_hz": 5.0
+      },
+      {
+        "hz": 6.0,
+        "pixels": 3.0,
+        "body_sd": 0.006,
+        "rot_hz": 2.5
+      },
+      {
+        "hz": 6.0,
+        "pixels": 3.0,
+        "body_sd": 0.006,
+        "rot_hz": 5.0
+      },
+      {
+        "hz": 6.0,
+        "pixels": 12.0,
+        "body_sd": 0.006,
+        "rot_hz": 2.5
+      },
+      {
+        "hz": 6.0,
+        "pixels": 12.0,
+        "body_sd": 0.006,
+        "rot_hz": 5.0
+      }
+    ]
+  },
+  "selected": {
+    "sway": {
+      "rate": 4.0,
+      "pixels": 0.12,
+      "body_sd": 0.08,
+      "pose": 0.12
+    },
+    "moving": {
+      "hz": 2.5,
+      "pixels": 3.0,
+      "body_sd": 0.006,
+      "rot_hz": 2.5
+    }
+  }
+}

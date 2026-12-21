@@ -1,0 +1,200 @@
+{
+  "candidates": {
+    "sway": [
+      {
+        "rate": 1.5,
+        "pixels": 0.12,
+        "noise": 0.007
+      },
+      {
+        "rate": 1.5,
+        "pixels": 0.12,
+        "noise": 0.03
+      },
+      {
+        "rate": 1.5,
+        "pixels": 0.12,
+        "noise": 0.12
+      },
+      {
+        "rate": 1.5,
+        "pixels": 0.5,
+        "noise": 0.007
+      },
+      {
+        "rate": 1.5,
+        "pixels": 0.5,
+        "noise": 0.03
+      },
+      {
+        "rate": 1.5,
+        "pixels": 0.5,
+        "noise": 0.12
+      },
+      {
+        "rate": 3.0,
+        "pixels": 0.12,
+        "noise": 0.007
+      },
+      {
+        "rate": 3.0,
+        "pixels": 0.12,
+        "noise": 0.03
+      },
+      {
+        "rate": 3.0,
+        "pixels": 0.12,
+        "noise": 0.12
+      },
+      {
+        "rate": 3.0,
+        "pixels": 0.5,
+        "noise": 0.007
+      },
+      {
+        "rate": 3.0,
+        "pixels": 0.5,
+        "noise": 0.03
+      },
+      {
+        "rate": 3.0,
+        "pixels": 0.5,
+        "noise": 0.12
+      },
+      {
+        "rate": 5.0,
+        "pixels": 0.12,
+        "noise": 0.007
+      },
+      {
+        "rate": 5.0,
+        "pixels": 0.12,
+        "noise": 0.03
+      },
+      {
+        "rate": 5.0,
+        "pixels": 0.12,
+        "noise": 0.12
+      },
+      {
+        "rate": 5.0,
+        "pixels": 0.5,
+        "noise": 0.007
+      },
+      {
+        "rate": 5.0,
+        "pixels": 0.5,
+        "noise": 0.03
+      },
+      {
+        "rate": 5.0,
+        "pixels": 0.5,
+        "noise": 0.12
+      }
+    ],
+    "moving": [
+      {
+        "rate": 3.0,
+        "root_rate": 2.0,
+        "pixels": 3.0
+      },
+      {
+        "rate": 3.0,
+        "root_rate": 2.0,
+        "pixels": 12.0
+      },
+      {
+        "rate": 3.0,
+        "root_rate": 4.0,
+        "pixels": 3.0
+      },
+      {
+        "rate": 3.0,
+        "root_rate": 4.0,
+        "pixels": 12.0
+      },
+      {
+        "rate": 3.0,
+        "root_rate": 7.0,
+        "pixels": 3.0
+      },
+      {
+        "rate": 3.0,
+        "root_rate": 7.0,
+        "pixels": 12.0
+      },
+      {
+        "rate": 6.0,
+        "root_rate": 2.0,
+        "pixels": 3.0
+      },
+      {
+        "rate": 6.0,
+        "root_rate": 2.0,
+        "pixels": 12.0
+      },
+      {
+        "rate": 6.0,
+        "root_rate": 4.0,
+        "pixels": 3.0
+      },
+      {
+        "rate": 6.0,
+        "root_rate": 4.0,
+        "pixels": 12.0
+      },
+      {
+        "rate": 6.0,
+        "root_rate": 7.0,
+        "pixels": 3.0
+      },
+      {
+        "rate": 6.0,
+        "root_rate": 7.0,
+        "pixels": 12.0
+      },
+      {
+        "rate": 10.0,
+        "root_rate": 2.0,
+        "pixels": 3.0
+      },
+      {
+        "rate": 10.0,
+        "root_rate": 2.0,
+        "pixels": 12.0
+      },
+      {
+        "rate": 10.0,
+        "root_rate": 4.0,
+        "pixels": 3.0
+      },
+      {
+        "rate": 10.0,
+        "root_rate": 4.0,
+        "pixels": 12.0
+      },
+      {
+        "rate": 10.0,
+        "root_rate": 7.0,
+        "pixels": 3.0
+      },
+      {
+        "rate": 10.0,
+        "root_rate": 7.0,
+        "pixels": 12.0
+      }
+    ]
+  },
+  "selected": {
+    "sway": {
+      "rate": 5.0,
+      "pixels": 0.12,
+      "noise": 0.12
+    },
+    "moving": {
+      "rate": 3.0,
+      "root_rate": 2.0,
+      "pixels": 3.0
+    }
+  }
+}

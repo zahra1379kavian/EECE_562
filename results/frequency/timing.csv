@@ -1,0 +1,13 @@
+condition,channel,method,max_chance95,initial_run_end_hz,other_bins_above
+eyes_closed,acc,correlated,0.10870469120170402,1.1,0
+eyes_closed,acc,personal,0.11014340175517168,1.0,0
+eyes_closed,acc,personal_bend,0.11014340175517168,1.0,0
+eyes_closed,pitch,correlated,0.09748753408074325,0.8,0
+eyes_closed,pitch,personal,0.10030310747711028,0.7,0
+eyes_closed,pitch,personal_bend,0.10030310747711028,0.7,0
+eyes_open,acc,correlated,0.08736495747082249,0.8,1
+eyes_open,acc,personal,0.09743004998306114,0.8,0
+eyes_open,acc,personal_bend,0.09743004998306114,0.8,0
+eyes_open,pitch,correlated,0.06733841013159556,0.7,0
+eyes_open,pitch,personal,0.08442875637189962,0.7,0
+eyes_open,pitch,personal_bend,0.08442875637189962,0.7,0
